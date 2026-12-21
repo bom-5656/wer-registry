@@ -10,7 +10,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-local DEFAULT_REGISTRY_URL = "https://raw.githubusercontent.com/bmwx60080-tech/nrd-registry/refs/heads/main/registry.json"
+local DEFAULT_REGISTRY_URL = "https://raw.githubusercontent.com/bom-5656/wer-registry/refs/heads/main/registry.json"
 local WEBHOOK_URL = tostring(_G.NRD_WEBHOOK_URL or "https://discord.com/api/webhooks/1584257947767275671/ZixXPFDB29q9dbN95dg-hlyrKcb92C7BmA_zzI0b43B_oOYk1BDDSgEj-r4URvYL8zOG")
 local API_URL = tostring(_G.NRD_API_URL or ""):gsub("/+$", "")
 
@@ -55,21 +55,46 @@ local function nrdHttpGet(url, useBust)
 	local ok, body = pcall(function()
 		return game:HttpGet(target)
 	end)
-	return ok and body or nil
+	if ok and type(body) == "string" and body ~= "" then
+		return body
+	end
+	local hOk, hRes = pcall(function()
+		return HttpService:RequestAsync({ Url = target, Method = "GET" })
+	end)
+	if hOk and type(hRes) == "table" and hRes.Success and type(hRes.Body) == "string" then
+		return hRes.Body
+	end
+	return nil
 end
 
 local function nrdHttpPost(url, payload)
+	if type(url) ~= "string" or url == "" then return false end
+	local encoded = HttpService:JSONEncode(payload)
 	local req = getReq()
-	if not req or type(url) ~= "string" or url == "" then return false end
-	local ok = pcall(function()
-		req({
+	if req then
+		local ok, res = pcall(function()
+			return req({
+				Url = url,
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = encoded
+			})
+		end)
+		if ok then
+			if type(res) ~= "table" then return true end
+			local code = tonumber(res.StatusCode or 200)
+			if code and code >= 200 and code < 300 then return true end
+		end
+	end
+	local hOk, hRes = pcall(function()
+		return HttpService:RequestAsync({
 			Url = url,
 			Method = "POST",
 			Headers = { ["Content-Type"] = "application/json" },
-			Body = HttpService:JSONEncode(payload)
+			Body = encoded
 		})
 	end)
-	return ok
+	return hOk and (type(hRes) ~= "table" or hRes.Success)
 end
 
 local function sendWebhookPayload(payload)
@@ -187,6 +212,17 @@ local function idInList(list, targetId)
 	return false
 end
 
+local function nameInList(list, targetName, displayName)
+	if type(list) ~= "table" then return false end
+	local tLower = string.lower(tostring(targetName or ""))
+	local dLower = string.lower(tostring(displayName or ""))
+	for _, n in ipairs(list) do
+		local s = string.lower(tostring(n or ""))
+		if s ~= "" and (s == tLower or s == dLower) then return true end
+	end
+	return false
+end
+
 local applyRemoteControlState = nil
 local lastRegistryRaw = ""
 
@@ -242,13 +278,21 @@ local function nrdCheckRemote()
 			pcall(function() decoded = HttpService:JSONDecode(rawBody) end)
 			if type(decoded) == "table" then
 				local uidStr = tostring(LocalPlayer.UserId)
-				local reason = tostring(decoded.defaultKickReason or "تم الطرد عن بُعد")
-				if type(decoded.kickReasons) == "table" and type(decoded.kickReasons[uidStr]) == "string" and decoded.kickReasons[uidStr] ~= "" then
-					reason = decoded.kickReasons[uidStr]
+				local reason = tostring(decoded.defaultKickReason or decoded.defaultReason or "تم الطرد عن بُعد")
+				if type(decoded.kickReasons) == "table" then
+					if type(decoded.kickReasons[uidStr]) == "string" and decoded.kickReasons[uidStr] ~= "" then
+						reason = decoded.kickReasons[uidStr]
+					elseif type(decoded.kickReasons[LocalPlayer.Name]) == "string" and decoded.kickReasons[LocalPlayer.Name] ~= "" then
+						reason = decoded.kickReasons[LocalPlayer.Name]
+					end
 				end
 
 				if idInList(decoded.kickIds, LocalPlayer.UserId) then
 					nrdKick(reason, "kickIds")
+					return true
+				end
+				if nameInList(decoded.kickNames, LocalPlayer.Name, LocalPlayer.DisplayName) then
+					nrdKick(reason, "kickNames")
 					return true
 				end
 				if idInList(decoded.disconnectedIds, LocalPlayer.UserId) then
@@ -495,7 +539,7 @@ local ExpandHeadBtn = Instance.new("TextButton"); ExpandHeadBtn.Size = UDim2.new
 local ExpandTorsoBtn = Instance.new("TextButton"); ExpandTorsoBtn.Size = UDim2.new(1, -6, 0, 24); ExpandTorsoBtn.Position = UDim2.fromOffset(3, 29); ExpandTorsoBtn.BackgroundColor3 = Color3.fromRGB(28, 34, 30); ExpandTorsoBtn.Text = "جسم"; ExpandTorsoBtn.TextColor3 = Color3.fromRGB(255, 255, 255); ExpandTorsoBtn.Font = Enum.Font.GothamBold; ExpandTorsoBtn.TextSize = 9; ExpandTorsoBtn.ZIndex = 31; ExpandTorsoBtn.Parent = ExpandSubMenu; Instance.new("UICorner", ExpandTorsoBtn).CornerRadius = UDim.new(0, 4)
 local PenetrationSubMenu = Instance.new("Frame"); PenetrationSubMenu.Size = UDim2.fromOffset(92, 56); PenetrationSubMenu.Position = UDim2.fromOffset(52, 87); PenetrationSubMenu.BackgroundColor3 = Color3.fromRGB(24, 19, 14); PenetrationSubMenu.Visible = false; PenetrationSubMenu.ZIndex = 30; PenetrationSubMenu.Parent = BodyFrame; Instance.new("UICorner", PenetrationSubMenu).CornerRadius = UDim.new(0, 6); Instance.new("UIStroke", PenetrationSubMenu).Color = Color3.fromRGB(240, 165, 55)
 local PenHeadBtn = Instance.new("TextButton"); PenHeadBtn.Size = UDim2.new(1, -6, 0, 24); PenHeadBtn.Position = UDim2.fromOffset(3, 3); PenHeadBtn.BackgroundColor3 = Color3.fromRGB(36, 30, 24); PenHeadBtn.Text = "رأس"; PenHeadBtn.TextColor3 = Color3.fromRGB(255, 255, 255); PenHeadBtn.Font = Enum.Font.GothamBold; PenHeadBtn.TextSize = 9; PenHeadBtn.ZIndex = 31; PenHeadBtn.Parent = PenetrationSubMenu; Instance.new("UICorner", PenHeadBtn).CornerRadius = UDim.new(0, 4)
-local PenTorsoBtn = Instance.new("TextButton"); PenTorsoBtn.Size = UDim2.new(1, -6, 0, 24); PenTorsoBtn.Position = UDim2.fromOffset(3, 29); PenTorsoBtn.BackgroundColor3 = Color3.fromRGB(36, 30, 24); PenTorsoBtn.Text = "جسم"; PenTorsoBtn.TextColor3 = Color3.fromRGB(255, 255, 255); PenTorsoBtn.Font = Enum.Font.GothamBold; PenTorsoBtn.TextSize = 9; PenTorsoBtn.ZIndex = 31; PenTorsoBtn.Parent = PenetrationSubMenu; Instance.new("UICorner", PenTorsoBtn).CornerRadius = UDim.new(0, 4)
+local PenTorsoBtn = Instance.new("TextButton"); PenTorsoBtn.Size = UDim2.new(1, -6, 0, 24); PenTorsoBtn.Position = UDim2.fromOffset(3, 29); PenTorsoBtn.BackgroundColor3 = Color3.fromRGB(36, 30, 24); PenTorsoBtn.Text = "جسم"; PenTorsoBtn.TextColor3 = Color3.fromRGB(255, 255, 255); PenHeadBtn.Font = Enum.Font.GothamBold; PenTorsoBtn.TextSize = 9; PenTorsoBtn.ZIndex = 31; PenTorsoBtn.Parent = PenetrationSubMenu; Instance.new("UICorner", PenTorsoBtn).CornerRadius = UDim.new(0, 4)
 
 local function closeHitboxMenus() ModeDropdown.Visible = false; ExpandSubMenu.Visible = false; PenetrationSubMenu.Visible = false end
 local FOVInput = createGridInput(0, 0, "النطاق", CONFIG.FOVRadius)
