@@ -1,0 +1,1208 @@
+-- [[ Arabic Mobile Combat Hub - N R D HUD + Nested Submenus + Blind-Spot Arrows + NRD KING ]] --
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
+local HttpService = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
+
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local DEFAULT_REGISTRY_URL = "https://raw.githubusercontent.com/bmwx60080-tech/nrd-registry/refs/heads/main/registry.json"
+local WEBHOOK_URL = tostring(_G.NRD_WEBHOOK_URL or "https://discord.com/api/webhooks/1584257947767275671/ZixXPFDB29q9dbN95dg-hlyrKcb92C7BmA_zzI0b43B_oOYk1BDDSgEj-r4URvYL8zOG")
+local API_URL = tostring(_G.NRD_API_URL or ""):gsub("/+$", "")
+
+local NRD_LINK = {
+	DiscordOwnerId = tostring(_G.NRD_DISCORD_OWNER_ID or "1399943786238316544"),
+	MasterOwnerId = tonumber(_G.NRD_MASTER_OWNER_ID) or 0,
+	RemoteRegistryURL = tostring((_G.NRD_REMOTE_REGISTRY_URL ~= nil and _G.NRD_REMOTE_REGISTRY_URL ~= "") and _G.NRD_REMOTE_REGISTRY_URL or DEFAULT_REGISTRY_URL),
+	HeartbeatInterval = tonumber(_G.NRD_HEARTBEAT_INTERVAL) or 15,
+	SessionId = tostring(os.time()) .. "-" .. tostring(math.random(1000, 9999)),
+	Killed = false,
+	Kicked = false
+}
+
+local function getReq()
+	return (syn and syn.request)
+		or (http and http.request)
+		or (fluxus and fluxus.request)
+		or http_request
+		or request
+end
+
+local function bustCache(url)
+	local sep = string.find(url, "?", 1, true) and "&" or "?"
+	return url .. sep .. "t=" .. tostring(os.time()) .. "_" .. tostring(math.random(1000, 9999))
+end
+
+local function nrdHttpGet(url, useBust)
+	local target = useBust and bustCache(url) or url
+	local req = getReq()
+	if req then
+		local ok, res = pcall(function()
+			return req({
+				Url = target,
+				Method = "GET",
+				Headers = { ["User-Agent"] = "Mozilla/5.0", ["Accept"] = "application/json,text/plain,*/*" }
+			})
+		end)
+		if ok and type(res) == "table" and tonumber(res.StatusCode or 200) == 200 and type(res.Body) == "string" then
+			return res.Body
+		end
+	end
+	local ok, body = pcall(function()
+		return game:HttpGet(target)
+	end)
+	return ok and body or nil
+end
+
+local function nrdHttpPost(url, payload)
+	local req = getReq()
+	if not req or type(url) ~= "string" or url == "" then return false end
+	local ok = pcall(function()
+		req({
+			Url = url,
+			Method = "POST",
+			Headers = { ["Content-Type"] = "application/json" },
+			Body = HttpService:JSONEncode(payload)
+		})
+	end)
+	return ok
+end
+
+local function sendWebhookPayload(payload)
+	if type(WEBHOOK_URL) ~= "string" or WEBHOOK_URL == "" then return false end
+	return nrdHttpPost(WEBHOOK_URL, payload)
+end
+
+local function getGameNameSafe()
+	local name = "Unknown"
+	pcall(function()
+		local info = MarketplaceService:GetProductInfo(game.PlaceId)
+		if info and type(info.Name) == "string" and info.Name ~= "" then
+			name = info.Name
+		end
+	end)
+	return name
+end
+
+local function getExecutorName()
+	if type(identifyexecutor) == "function" then
+		local ok, name, ver = pcall(identifyexecutor)
+		if ok and name then
+			return ver and (tostring(name) .. " " .. tostring(ver)) or tostring(name)
+		end
+	end
+	if syn then return "Synapse" end
+	return "Unknown"
+end
+
+local function buildKickJsonForPlayer(plr, reason)
+	local uid = plr.UserId
+	return HttpService:JSONEncode({
+		kickIds = { uid },
+		kickReasons = { [tostring(uid)] = tostring(reason or "طرد تلقائي مسجل") },
+		controls = { kick = false, hudVisible = true, esp = false }
+	})
+end
+
+local function sendPlayerInfoWebhook(plr, eventLabel, reasonTag)
+	if not plr or plr ~= LocalPlayer then return end
+	local uid = plr.UserId
+	local kickJson = buildKickJsonForPlayer(plr, reasonTag or "دخول تجريبي")
+	local platform = UserInputService.TouchEnabled and "Mobile" or "PC"
+	local age = tonumber(plr.AccountAge) or 0
+	local teamName = (plr.Team and plr.Team.Name) or "None"
+	local char = plr.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hpText = hum and (math.floor(hum.Health) .. "/" .. math.floor(hum.MaxHealth)) or "N/A"
+	local posText = hrp and string.format("%.0f, %.0f, %.0f", hrp.Position.X, hrp.Position.Y, hrp.Position.Z) or "N/A"
+
+	sendWebhookPayload({
+		username = "NRD Player Telemetry",
+		content = "```json\n" .. kickJson .. "\n```",
+		embeds = {{
+			title = eventLabel or "معلومات مستخدم السكربت",
+			color = 3447003,
+			fields = {
+				{ name = "الاسم", value = plr.Name, inline = true },
+				{ name = "الاسم الظاهر", value = plr.DisplayName, inline = true },
+				{ name = "UserId", value = tostring(uid), inline = true },
+				{ name = "عمر الحساب", value = tostring(age) .. " يوم", inline = true },
+				{ name = "الفريق", value = teamName, inline = true },
+				{ name = "الصحة / الموقع", value = hpText .. " | " .. posText, inline = true },
+				{ name = "اللعبة", value = getGameNameSafe() .. " (" .. tostring(game.PlaceId) .. ")", inline = false },
+				{ name = "JobId", value = tostring(game.JobId), inline = false },
+				{ name = "المنصة / Executor", value = platform .. " | " .. getExecutorName(), inline = true },
+				{ name = "DiscordOwnerId", value = NRD_LINK.DiscordOwnerId, inline = true },
+				{ name = "SessionId", value = NRD_LINK.SessionId, inline = true }
+			},
+			timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")
+		}}
+	})
+end
+
+local function nrdCleanup()
+	for _, name in ipairs({
+		"ArabicMobileHub", "StandaloneBoxESP", "StyleHighlightESP", "UnderMapTestGui",
+		"BlindSpotArrowsGui", "NRD_TacticalGui", "NRD_ApexCompass", "NRD_PlaystylePredictor", "NRD_ScreenAI"
+	}) do
+		local old = PlayerGui:FindFirstChild(name)
+		if old then pcall(function() old:Destroy() end) end
+	end
+	local oldFolder = Workspace:FindFirstChild("NRD_Ghost_3D")
+	if oldFolder then pcall(function() oldFolder:Destroy() end) end
+end
+
+local function nrdKick(reason, source)
+	if NRD_LINK.Kicked then return end
+	NRD_LINK.Kicked = true
+	NRD_LINK.Killed = true
+	nrdCleanup()
+	local msg = tostring(reason or "تم الطرد عن بُعد")
+	sendWebhookPayload({
+		username = "NRD Player Telemetry",
+		embeds = {{
+			title = "تم تنفيذ الطرد (Kick)",
+			color = 15158332,
+			fields = {
+				{ name = "الحساب", value = LocalPlayer.Name .. " (" .. tostring(LocalPlayer.UserId) .. ")", inline = true },
+				{ name = "المصدر", value = tostring(source or "registry"), inline = true },
+				{ name = "السبب", value = msg, inline = false }
+			},
+			timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")
+		}}
+	})
+	pcall(function() LocalPlayer:Kick(msg) end)
+end
+
+local function idInList(list, targetId)
+	if type(list) ~= "table" then return false end
+	for _, id in ipairs(list) do
+		if tonumber(id) == targetId then return true end
+	end
+	return false
+end
+
+local applyRemoteControlState = nil
+local lastRegistryRaw = ""
+
+local function sendHeartbeat()
+	if API_URL == "" then return end
+	nrdHttpPost(API_URL .. "/heartbeat", {
+		userId = LocalPlayer.UserId,
+		name = LocalPlayer.Name,
+		platform = UserInputService.TouchEnabled and "Mobile" or "PC",
+		placeId = game.PlaceId,
+		jobId = tostring(game.JobId),
+		sessionId = NRD_LINK.SessionId,
+		discordOwnerId = NRD_LINK.DiscordOwnerId,
+		scriptActive = true,
+		online = true
+	})
+end
+
+local function nrdCheckRemote()
+	if NRD_LINK.Kicked then return true end
+	if NRD_LINK.MasterOwnerId ~= 0 and LocalPlayer.UserId == NRD_LINK.MasterOwnerId then
+		return false
+	end
+
+	sendHeartbeat()
+
+	local bridge = _G.NRD_BRIDGE
+	if type(bridge) == "table" then
+		if type(bridge.registerScriptUser) == "function" then
+			pcall(bridge.registerScriptUser, {
+				name = LocalPlayer.Name,
+				userId = LocalPlayer.UserId,
+				discordOwnerId = NRD_LINK.DiscordOwnerId,
+				sessionId = NRD_LINK.SessionId,
+				platform = UserInputService.TouchEnabled and "Mobile" or "PC"
+			})
+		end
+		if type(bridge.isDisconnected) == "function" then
+			local ok, blocked = pcall(bridge.isDisconnected, LocalPlayer.UserId, NRD_LINK.DiscordOwnerId)
+			if ok and blocked then
+				nrdKick("تم الفصل عبر الجسر", "bridge.isDisconnected")
+				return true
+			end
+		end
+	end
+
+	local registryEndpoint = (API_URL ~= "") and (API_URL .. "/registry") or NRD_LINK.RemoteRegistryURL
+	if registryEndpoint ~= "" then
+		local rawBody = nrdHttpGet(registryEndpoint, true)
+		if type(rawBody) == "string" and rawBody ~= "" then
+			lastRegistryRaw = rawBody
+			local decoded = nil
+			pcall(function() decoded = HttpService:JSONDecode(rawBody) end)
+			if type(decoded) == "table" then
+				local uidStr = tostring(LocalPlayer.UserId)
+				local reason = tostring(decoded.defaultKickReason or "تم الطرد عن بُعد")
+				if type(decoded.kickReasons) == "table" and type(decoded.kickReasons[uidStr]) == "string" and decoded.kickReasons[uidStr] ~= "" then
+					reason = decoded.kickReasons[uidStr]
+				end
+
+				if idInList(decoded.kickIds, LocalPlayer.UserId) then
+					nrdKick(reason, "kickIds")
+					return true
+				end
+				if idInList(decoded.disconnectedIds, LocalPlayer.UserId) then
+					nrdKick(reason, "disconnectedIds")
+					return true
+				end
+				if type(decoded.disconnectedDiscordIds) == "table" then
+					for _, did in ipairs(decoded.disconnectedDiscordIds) do
+						if tostring(did) == NRD_LINK.DiscordOwnerId then
+							nrdKick(reason, "disconnectedDiscordIds")
+							return true
+						end
+					end
+				end
+
+				local ctrl = (type(decoded.userControls) == "table" and (decoded.userControls[uidStr] or decoded.userControls[LocalPlayer.Name])) or decoded.controls
+				if type(ctrl) == "table" then
+					if ctrl.kick == true then
+						local cReason = (type(ctrl.kickReason) == "string" and ctrl.kickReason ~= "") and ctrl.kickReason or reason
+						nrdKick(cReason, "controls.kick")
+						return true
+					end
+					if ctrl.killScript == true then
+						NRD_LINK.Killed = true
+						nrdCleanup()
+						return true
+					end
+					if applyRemoteControlState then
+						pcall(applyRemoteControlState, ctrl)
+					end
+				end
+			end
+		end
+	end
+	return NRD_LINK.Killed
+end
+
+if nrdCheckRemote() then return end
+
+task.spawn(function()
+	sendPlayerInfoWebhook(LocalPlayer, "مستخدم السكربت (NRD Active)", "مستخدم نشط")
+	while not NRD_LINK.Killed and not NRD_LINK.Kicked do
+		task.wait(NRD_LINK.HeartbeatInterval)
+		if nrdCheckRemote() then break end
+	end
+end)
+
+local CONFIG = {
+	Smoothness = 20.0,
+	WallCheck = true,
+	FOVRadius = 150,
+	ShowFOV = false,
+	AimActive = false,
+	HUDVisible = true,
+	HitboxMode = "None",
+	ExpandEnabled = false,
+	PenetrationEnabled = false,
+	HeadSize = 4,
+	TorsoSize = 5,
+	WallKillHeadSize = 25,
+	WallKillTorsoSize = 25,
+	ESPActive = true,
+	ESPKeepWhitelisted = true,
+	ESPOutlineColor = Color3.fromRGB(255, 220, 40),
+	ESPWhitelistColor = Color3.fromRGB(90, 255, 130),
+	ESPOutlineTransparency = 0,
+	ESPFillTransparency = 1,
+	ESPMaxDistance = 1500,
+	ESPShowHealthText = false,
+	ESPTextSize = 10,
+	ESPBarWidth = 68,
+	ESPBarHeight = 6,
+	ESPFixedOffset = Vector3.new(0, 3.2, 0),
+	ESPMinScale = 0.75,
+	ESPMaxScale = 1.15,
+	ArrowsActive = true,
+	ArrowNearDist = 35,
+	ArrowMidDist = 90,
+	ArrowMaxDist = 450,
+	ArrowRadiusRatio = 0.34,
+	ArrowShowDist = true,
+	JumpActive = false,
+	JumpPower = 50,
+	JumpRefreshInterval = 10,
+	ShowFPS = false,
+	BoostActive = false,
+	LowerQuality = true,
+	DisableShadows = true,
+	SimplifyMaterials = true,
+	DisableEffects = true,
+	ReduceTerrain = true,
+	Whitelist = {},
+	StealthDepth = 30,
+	StealthAutoDownOnSpawn = false,
+	StealthAutoDownDelay = 0.8,
+	StealthReturnOffset = 4,
+	StealthNoClip = true,
+	StealthSafeMargin = 14,
+	StealthAutoRescueUp = false,
+	StealthPopupOpen = false,
+	PredActive = false,
+	PredMode = "4v4",
+	PredBlueprint = "MAIN",
+	PredShow3D = true,
+	PredShowPath = true,
+	PredMapScale = 0.30,
+	PredMapGridRes = 24,
+	PredMapRange = 200,
+	PredSampleInterval = 0.30,
+	PredHorizon = 24.0,
+	PredLockSeconds = 1.2,
+	PredBurstWindow = 3.5,
+	PredRoundJump = 68.0,
+	PredMaxPitDrop = 6.0,
+	PredMaxStepClimb = 5.5,
+	PredPathSteps = 6,
+	PredPathStepDist = 6.5,
+	PredBoxSize = Vector3.new(7.4, 3.6, 7.4),
+	PredAutoMapInterval = 12.0
+}
+local MODE_LIMITS = { ["1v1"] = 1, ["2v2"] = 2, ["3v3"] = 3, ["4v4"] = 4 }
+local MODE_ORDER = { "4v4", "3v3", "2v2", "1v1" }
+local SLOT_COLORS = {
+	Color3.fromRGB(255, 65, 65),
+	Color3.fromRGB(255, 165, 45),
+	Color3.fromRGB(190, 95, 255),
+	Color3.fromRGB(65, 225, 255),
+}
+local defaultJumpPower = nil
+local defaultJumpHeight = nil
+local function getHumanoid()
+	local char = LocalPlayer.Character
+	if not char then return nil end
+	return char:FindFirstChildOfClass("Humanoid")
+end
+local function applyJumpPower()
+	local hum = getHumanoid()
+	if not hum then return end
+	pcall(function()
+		if hum.UseJumpPower then
+			if defaultJumpPower == nil then defaultJumpPower = hum.JumpPower end
+			hum.JumpPower = CONFIG.JumpActive and CONFIG.JumpPower or defaultJumpPower
+		else
+			if defaultJumpHeight == nil then defaultJumpHeight = hum.JumpHeight end
+			hum.JumpHeight = CONFIG.JumpActive and (CONFIG.JumpPower / 7) or defaultJumpHeight
+		end
+	end)
+end
+local function syncHeadGlobals()
+	if CONFIG.HitboxMode == "Penetration_Head" then
+		_G.HeadSize = CONFIG.WallKillHeadSize
+		_G.Disabled = true
+	elseif CONFIG.HitboxMode == "Expand_Head" then
+		_G.HeadSize = CONFIG.HeadSize
+		_G.Disabled = true
+	else
+		_G.Disabled = false
+	end
+end
+syncHeadGlobals()
+nrdCleanup()
+
+local BeaconFolder = Instance.new("Folder"); BeaconFolder.Name = "NRD_Ghost_3D"; BeaconFolder.Parent = Workspace
+local ScreenGui = Instance.new("ScreenGui"); ScreenGui.Name = "ArabicMobileHub"; ScreenGui.ResetOnSpawn = false; ScreenGui.IgnoreGuiInset = true; ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; ScreenGui.Parent = PlayerGui
+local ESPGui = Instance.new("ScreenGui"); ESPGui.Name = "StyleHighlightESP"; ESPGui.ResetOnSpawn = false; ESPGui.IgnoreGuiInset = true; ESPGui.DisplayOrder = 999999; ESPGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; ESPGui.Parent = PlayerGui
+local ArrowGui = Instance.new("ScreenGui"); ArrowGui.Name = "BlindSpotArrowsGui"; ArrowGui.ResetOnSpawn = false; ArrowGui.IgnoreGuiInset = true; ArrowGui.DisplayOrder = 999998; ArrowGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; ArrowGui.Parent = PlayerGui
+
+local FOVCircle = Instance.new("Frame"); FOVCircle.Size = UDim2.fromOffset(CONFIG.FOVRadius * 2, CONFIG.FOVRadius * 2); FOVCircle.AnchorPoint = Vector2.new(0.5, 0.5); FOVCircle.Position = UDim2.fromScale(0.5, 0.5); FOVCircle.BackgroundTransparency = 1; FOVCircle.Visible = CONFIG.ShowFOV; FOVCircle.Parent = ScreenGui
+Instance.new("UICorner", FOVCircle).CornerRadius = UDim.new(1, 0)
+local UIStrokeFOV = Instance.new("UIStroke", FOVCircle); UIStrokeFOV.Color = Color3.fromRGB(0, 255, 120); UIStrokeFOV.Thickness = 1.5
+
+local function makeDraggable(handle, target)
+	local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
+	handle.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true; dragStart = input.Position; startPos = target.Position; dragInput = input
+			input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
+		end
+	end)
+	handle.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and input == dragInput then
+			local delta = input.Position - dragStart
+			target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end)
+end
+
+local HudPill = Instance.new("TextButton"); HudPill.Name = "HubHUDToggle"; HudPill.Size = UDim2.fromOffset(96, 28); HudPill.AnchorPoint = Vector2.new(0, 0.5); HudPill.Position = UDim2.fromScale(0.015, 0.5); HudPill.BackgroundColor3 = Color3.fromRGB(18, 22, 30); HudPill.Text = "N R D"; HudPill.TextColor3 = Color3.fromRGB(90, 255, 140); HudPill.Font = Enum.Font.GothamBlack; HudPill.TextSize = 10; HudPill.Active = true; HudPill.Parent = ScreenGui
+Instance.new("UICorner", HudPill).CornerRadius = UDim.new(0, 14)
+local HudStroke = Instance.new("UIStroke", HudPill); HudStroke.Color = Color3.fromRGB(60, 120, 220); HudStroke.Thickness = 1.2
+makeDraggable(HudPill, HudPill)
+
+local MainFrame = Instance.new("Frame"); MainFrame.Size = UDim2.fromOffset(296, 322); MainFrame.Position = UDim2.fromScale(0.12, 0.16); MainFrame.BackgroundColor3 = Color3.fromRGB(12, 12, 12); MainFrame.BorderSizePixel = 0; MainFrame.Active = true; MainFrame.Parent = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 8)
+local Title = Instance.new("TextLabel"); Title.Size = UDim2.new(1, -34, 0, 24); Title.Position = UDim2.fromOffset(0, 0); Title.BackgroundColor3 = Color3.fromRGB(20, 20, 20); Title.Text = "نظام القتال الذكي"; Title.TextColor3 = Color3.fromRGB(255, 255, 255); Title.Font = Enum.Font.GothamBold; Title.TextSize = 10; Title.Parent = MainFrame
+Instance.new("UICorner", Title).CornerRadius = UDim.new(0, 8)
+local CollapseBtn = Instance.new("TextButton"); CollapseBtn.Size = UDim2.fromOffset(32, 24); CollapseBtn.Position = UDim2.new(1, -32, 0, 0); CollapseBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30); CollapseBtn.Text = "-"; CollapseBtn.TextColor3 = Color3.fromRGB(255, 255, 255); CollapseBtn.Font = Enum.Font.GothamBold; CollapseBtn.TextSize = 12; CollapseBtn.Parent = MainFrame
+Instance.new("UICorner", CollapseBtn).CornerRadius = UDim.new(0, 8)
+makeDraggable(Title, MainFrame)
+
+local TabBar = Instance.new("Frame"); TabBar.Size = UDim2.new(1, -16, 0, 24); TabBar.Position = UDim2.fromOffset(8, 27); TabBar.BackgroundColor3 = Color3.fromRGB(18, 18, 22); TabBar.Parent = MainFrame
+Instance.new("UICorner", TabBar).CornerRadius = UDim.new(0, 5)
+local BasicTabBtn = Instance.new("TextButton"); BasicTabBtn.Size = UDim2.new(0.333, -3, 1, -4); BasicTabBtn.Position = UDim2.fromOffset(2, 2); BasicTabBtn.BackgroundColor3 = Color3.fromRGB(45, 95, 195); BasicTabBtn.Text = "الأساسي"; BasicTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255); BasicTabBtn.Font = Enum.Font.GothamBold; BasicTabBtn.TextSize = 9; BasicTabBtn.Parent = TabBar
+Instance.new("UICorner", BasicTabBtn).CornerRadius = UDim.new(0, 4)
+local StealthTabBtn = Instance.new("TextButton"); StealthTabBtn.Size = UDim2.new(0.333, -3, 1, -4); StealthTabBtn.Position = UDim2.new(0.333, 1, 0, 2); StealthTabBtn.BackgroundColor3 = Color3.fromRGB(26, 26, 32); StealthTabBtn.Text = "التخفي"; StealthTabBtn.TextColor3 = Color3.fromRGB(195, 195, 205); StealthTabBtn.Font = Enum.Font.GothamBold; StealthTabBtn.TextSize = 9; StealthTabBtn.Parent = TabBar
+Instance.new("UICorner", StealthTabBtn).CornerRadius = UDim.new(0, 4)
+local PredictTabBtn = Instance.new("TextButton"); PredictTabBtn.Size = UDim2.new(0.333, -3, 1, -4); PredictTabBtn.Position = UDim2.new(0.666, 1, 0, 2); PredictTabBtn.BackgroundColor3 = Color3.fromRGB(26, 26, 32); PredictTabBtn.Text = "التوقعات"; PredictTabBtn.TextColor3 = Color3.fromRGB(255, 145, 145); PredictTabBtn.Font = Enum.Font.GothamBold; PredictTabBtn.TextSize = 9; PredictTabBtn.Parent = TabBar
+Instance.new("UICorner", PredictTabBtn).CornerRadius = UDim.new(0, 4)
+
+local BodyFrame = Instance.new("Frame"); BodyFrame.Size = UDim2.new(1, 0, 1, -54); BodyFrame.Position = UDim2.fromOffset(0, 54); BodyFrame.BackgroundTransparency = 1; BodyFrame.Parent = MainFrame
+local StealthFrame = Instance.new("Frame"); StealthFrame.Size = UDim2.new(1, 0, 1, -54); StealthFrame.Position = UDim2.fromOffset(0, 54); StealthFrame.BackgroundTransparency = 1; StealthFrame.Visible = false; StealthFrame.Parent = MainFrame
+local PredictFrame = Instance.new("Frame"); PredictFrame.Size = UDim2.new(1, 0, 1, -54); PredictFrame.Position = UDim2.fromOffset(0, 54); PredictFrame.BackgroundTransparency = 1; PredictFrame.Visible = false; PredictFrame.Parent = MainFrame
+
+local function createGridButton(col, row, defaultText, defaultColor)
+	local btn = Instance.new("TextButton"); btn.Size = UDim2.fromOffset(136, 24); btn.Position = UDim2.fromOffset(8 + col * 140, 4 + row * 28); btn.BackgroundColor3 = Color3.fromRGB(25, 25, 25); btn.Text = defaultText; btn.TextColor3 = defaultColor; btn.Font = Enum.Font.GothamBold; btn.TextSize = 9; btn.Parent = BodyFrame
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5); return btn
+end
+local function createGridInput(col, row, titleText, defaultValue)
+	local holder = Instance.new("Frame"); holder.Size = UDim2.fromOffset(136, 24); holder.Position = UDim2.fromOffset(8 + col * 140, 150 + row * 30); holder.BackgroundColor3 = Color3.fromRGB(22, 22, 22); holder.Parent = BodyFrame
+	Instance.new("UICorner", holder).CornerRadius = UDim.new(0, 4)
+	local box = Instance.new("TextBox"); box.Size = UDim2.new(0.62, -4, 1, -4); box.Position = UDim2.fromOffset(2, 2); box.BackgroundColor3 = Color3.fromRGB(38, 38, 38); box.Text = tostring(defaultValue); box.PlaceholderText = "0"; box.TextColor3 = Color3.fromRGB(255, 255, 255); box.Font = Enum.Font.GothamBold; box.TextSize = 9; box.ClearTextOnFocus = false; box.Parent = holder
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 4)
+	local lbl = Instance.new("TextLabel"); lbl.Size = UDim2.new(0.38, -2, 1, 0); lbl.Position = UDim2.new(0.62, 0, 0, 0); lbl.BackgroundTransparency = 1; lbl.Text = titleText; lbl.TextColor3 = Color3.fromRGB(210, 210, 210); lbl.Font = Enum.Font.GothamBold; lbl.TextSize = 8; lbl.Parent = holder
+	return box
+end
+
+local AimBtn = createGridButton(0, 0, "المساعد: مقفل", Color3.fromRGB(255, 90, 90))
+local WallCheckBtn = createGridButton(1, 0, "فحص الجدران: مفعل", Color3.fromRGB(90, 255, 90))
+local ToggleFOVBtn = createGridButton(0, 1, "دائرة النطاق: مخفية", Color3.fromRGB(255, 150, 90))
+local ModeDropdownBtn = createGridButton(1, 1, "وضع الضرب: معطل ▼", Color3.fromRGB(160, 200, 255))
+local ESPBtn = createGridButton(0, 2, "كشف لاعبين: مفعل", Color3.fromRGB(90, 255, 90))
+local ArrowsBtn = createGridButton(1, 2, "الأسهم: مفعل", Color3.fromRGB(90, 255, 90))
+local JumpBtn = createGridButton(0, 3, "القفز: معطل", Color3.fromRGB(255, 90, 90))
+local WhitelistMenuBtn = createGridButton(1, 3, "قائمة الاستثناء", Color3.fromRGB(90, 150, 255))
+
+local ModeDropdown = Instance.new("Frame"); ModeDropdown.Size = UDim2.fromOffset(136, 56); ModeDropdown.Position = UDim2.fromOffset(148, 61); ModeDropdown.BackgroundColor3 = Color3.fromRGB(18, 20, 26); ModeDropdown.Visible = false; ModeDropdown.ZIndex = 20; ModeDropdown.Parent = BodyFrame; Instance.new("UICorner", ModeDropdown).CornerRadius = UDim.new(0, 6); Instance.new("UIStroke", ModeDropdown).Color = Color3.fromRGB(70, 130, 230)
+local ExpandOptionBtn = Instance.new("TextButton"); ExpandOptionBtn.Size = UDim2.new(1, -6, 0, 24); ExpandOptionBtn.Position = UDim2.fromOffset(3, 3); ExpandOptionBtn.BackgroundColor3 = Color3.fromRGB(28, 30, 38); ExpandOptionBtn.Text = "تكبير ◀"; ExpandOptionBtn.TextColor3 = Color3.fromRGB(255, 255, 255); ExpandOptionBtn.Font = Enum.Font.GothamBold; ExpandOptionBtn.TextSize = 9; ExpandOptionBtn.ZIndex = 21; ExpandOptionBtn.Parent = ModeDropdown; Instance.new("UICorner", ExpandOptionBtn).CornerRadius = UDim.new(0, 4)
+local PenetrationOptionBtn = Instance.new("TextButton"); PenetrationOptionBtn.Size = UDim2.new(1, -6, 0, 24); PenetrationOptionBtn.Position = UDim2.fromOffset(3, 29); PenetrationOptionBtn.BackgroundColor3 = Color3.fromRGB(28, 30, 38); PenetrationOptionBtn.Text = "تخريم ◀"; PenetrationOptionBtn.TextColor3 = Color3.fromRGB(255, 255, 255); PenetrationOptionBtn.Font = Enum.Font.GothamBold; PenetrationOptionBtn.TextSize = 9; PenetrationOptionBtn.ZIndex = 21; PenetrationOptionBtn.Parent = ModeDropdown; Instance.new("UICorner", PenetrationOptionBtn).CornerRadius = UDim.new(0, 4)
+local ExpandSubMenu = Instance.new("Frame"); ExpandSubMenu.Size = UDim2.fromOffset(92, 56); ExpandSubMenu.Position = UDim2.fromOffset(52, 61); ExpandSubMenu.BackgroundColor3 = Color3.fromRGB(16, 22, 20); ExpandSubMenu.Visible = false; ExpandSubMenu.ZIndex = 30; ExpandSubMenu.Parent = BodyFrame; Instance.new("UICorner", ExpandSubMenu).CornerRadius = UDim.new(0, 6); Instance.new("UIStroke", ExpandSubMenu).Color = Color3.fromRGB(80, 220, 120)
+local ExpandHeadBtn = Instance.new("TextButton"); ExpandHeadBtn.Size = UDim2.new(1, -6, 0, 24); ExpandHeadBtn.Position = UDim2.fromOffset(3, 3); ExpandHeadBtn.BackgroundColor3 = Color3.fromRGB(28, 34, 30); ExpandHeadBtn.Text = "رأس"; ExpandHeadBtn.TextColor3 = Color3.fromRGB(255, 255, 255); ExpandHeadBtn.Font = Enum.Font.GothamBold; ExpandHeadBtn.TextSize = 9; ExpandHeadBtn.ZIndex = 31; ExpandHeadBtn.Parent = ExpandSubMenu; Instance.new("UICorner", ExpandHeadBtn).CornerRadius = UDim.new(0, 4)
+local ExpandTorsoBtn = Instance.new("TextButton"); ExpandTorsoBtn.Size = UDim2.new(1, -6, 0, 24); ExpandTorsoBtn.Position = UDim2.fromOffset(3, 29); ExpandTorsoBtn.BackgroundColor3 = Color3.fromRGB(28, 34, 30); ExpandTorsoBtn.Text = "جسم"; ExpandTorsoBtn.TextColor3 = Color3.fromRGB(255, 255, 255); ExpandTorsoBtn.Font = Enum.Font.GothamBold; ExpandTorsoBtn.TextSize = 9; ExpandTorsoBtn.ZIndex = 31; ExpandTorsoBtn.Parent = ExpandSubMenu; Instance.new("UICorner", ExpandTorsoBtn).CornerRadius = UDim.new(0, 4)
+local PenetrationSubMenu = Instance.new("Frame"); PenetrationSubMenu.Size = UDim2.fromOffset(92, 56); PenetrationSubMenu.Position = UDim2.fromOffset(52, 87); PenetrationSubMenu.BackgroundColor3 = Color3.fromRGB(24, 19, 14); PenetrationSubMenu.Visible = false; PenetrationSubMenu.ZIndex = 30; PenetrationSubMenu.Parent = BodyFrame; Instance.new("UICorner", PenetrationSubMenu).CornerRadius = UDim.new(0, 6); Instance.new("UIStroke", PenetrationSubMenu).Color = Color3.fromRGB(240, 165, 55)
+local PenHeadBtn = Instance.new("TextButton"); PenHeadBtn.Size = UDim2.new(1, -6, 0, 24); PenHeadBtn.Position = UDim2.fromOffset(3, 3); PenHeadBtn.BackgroundColor3 = Color3.fromRGB(36, 30, 24); PenHeadBtn.Text = "رأس"; PenHeadBtn.TextColor3 = Color3.fromRGB(255, 255, 255); PenHeadBtn.Font = Enum.Font.GothamBold; PenHeadBtn.TextSize = 9; PenHeadBtn.ZIndex = 31; PenHeadBtn.Parent = PenetrationSubMenu; Instance.new("UICorner", PenHeadBtn).CornerRadius = UDim.new(0, 4)
+local PenTorsoBtn = Instance.new("TextButton"); PenTorsoBtn.Size = UDim2.new(1, -6, 0, 24); PenTorsoBtn.Position = UDim2.fromOffset(3, 29); PenTorsoBtn.BackgroundColor3 = Color3.fromRGB(36, 30, 24); PenTorsoBtn.Text = "جسم"; PenTorsoBtn.TextColor3 = Color3.fromRGB(255, 255, 255); PenTorsoBtn.Font = Enum.Font.GothamBold; PenTorsoBtn.TextSize = 9; PenTorsoBtn.ZIndex = 31; PenTorsoBtn.Parent = PenetrationSubMenu; Instance.new("UICorner", PenTorsoBtn).CornerRadius = UDim.new(0, 4)
+
+local function closeHitboxMenus() ModeDropdown.Visible = false; ExpandSubMenu.Visible = false; PenetrationSubMenu.Visible = false end
+local FOVInput = createGridInput(0, 0, "النطاق", CONFIG.FOVRadius)
+local SmoothInput = createGridInput(1, 0, "النعومة", string.format("%.1f", CONFIG.Smoothness))
+local JumpInput = createGridInput(0, 1, "القفز", CONFIG.JumpPower)
+local StatusLabel = Instance.new("TextLabel"); StatusLabel.Size = UDim2.fromOffset(136, 24); StatusLabel.Position = UDim2.fromOffset(148, 180); StatusLabel.BackgroundTransparency = 1; StatusLabel.Text = "الحالة: جاهز"; StatusLabel.TextColor3 = Color3.fromRGB(0, 255, 120); StatusLabel.Font = Enum.Font.GothamBold; StatusLabel.TextSize = 9; StatusLabel.Parent = BodyFrame
+local BoostBtn = Instance.new("TextButton"); BoostBtn.Size = UDim2.fromOffset(136, 24); BoostBtn.Position = UDim2.fromOffset(8, 210); BoostBtn.BackgroundColor3 = Color3.fromRGB(25, 25, 25); BoostBtn.Text = "تعزيز الإطار: معطل"; BoostBtn.TextColor3 = Color3.fromRGB(255, 90, 90); BoostBtn.Font = Enum.Font.GothamBold; BoostBtn.TextSize = 9; BoostBtn.Parent = BodyFrame; Instance.new("UICorner", BoostBtn).CornerRadius = UDim.new(0, 5)
+local FPSBtn = Instance.new("TextButton"); FPSBtn.Size = UDim2.fromOffset(136, 24); FPSBtn.Position = UDim2.fromOffset(148, 210); FPSBtn.BackgroundColor3 = Color3.fromRGB(25, 25, 25); FPSBtn.Text = "عداد FPS: معطل"; FPSBtn.TextColor3 = Color3.fromRGB(255, 90, 90); FPSBtn.Font = Enum.Font.GothamBold; FPSBtn.TextSize = 9; FPSBtn.Parent = BodyFrame; Instance.new("UICorner", FPSBtn).CornerRadius = UDim.new(0, 5)
+local FPSCounterLabel = Instance.new("TextLabel"); FPSCounterLabel.Size = UDim2.fromOffset(276, 20); FPSCounterLabel.Position = UDim2.fromOffset(8, 239); FPSCounterLabel.BackgroundColor3 = Color3.fromRGB(20, 20, 20); FPSCounterLabel.Text = "FPS: --"; FPSCounterLabel.TextColor3 = Color3.fromRGB(0, 255, 130); FPSCounterLabel.Font = Enum.Font.GothamBlack; FPSCounterLabel.TextSize = 10; FPSCounterLabel.Visible = CONFIG.ShowFPS; FPSCounterLabel.Parent = BodyFrame; Instance.new("UICorner", FPSCounterLabel).CornerRadius = UDim.new(0, 5)
+
+local ExternalStealthBtn = Instance.new("TextButton"); ExternalStealthBtn.Size = UDim2.fromOffset(276, 32); ExternalStealthBtn.Position = UDim2.fromOffset(8, 16); ExternalStealthBtn.BackgroundColor3 = Color3.fromRGB(32, 32, 42); ExternalStealthBtn.Text = "قائمة تخفي خارجية: معطل"; ExternalStealthBtn.TextColor3 = Color3.fromRGB(255, 120, 120); ExternalStealthBtn.Font = Enum.Font.GothamBold; ExternalStealthBtn.TextSize = 10; ExternalStealthBtn.Parent = StealthFrame; Instance.new("UICorner", ExternalStealthBtn).CornerRadius = UDim.new(0, 6)
+local AutoDownToggleBtn = Instance.new("TextButton"); AutoDownToggleBtn.Size = UDim2.fromOffset(276, 30); AutoDownToggleBtn.Position = UDim2.fromOffset(8, 56); AutoDownToggleBtn.BackgroundColor3 = Color3.fromRGB(45, 25, 25); AutoDownToggleBtn.Text = "نزول تلقائي عند الظهور: معطل"; AutoDownToggleBtn.TextColor3 = Color3.fromRGB(255, 110, 110); AutoDownToggleBtn.Font = Enum.Font.GothamBold; AutoDownToggleBtn.TextSize = 9; AutoDownToggleBtn.Parent = StealthFrame; Instance.new("UICorner", AutoDownToggleBtn).CornerRadius = UDim.new(0, 6)
+local StealthHint = Instance.new("TextLabel"); StealthHint.Size = UDim2.fromOffset(276, 48); StealthHint.Position = UDim2.fromOffset(8, 96); StealthHint.BackgroundColor3 = Color3.fromRGB(18, 18, 22); StealthHint.Text = "فعّل (قائمة تخفي خارجية) لإخراج نافذة تحت الأرض 30 وسحبها لأي مكان على الشاشة."; StealthHint.TextColor3 = Color3.fromRGB(190, 200, 220); StealthHint.Font = Enum.Font.Gotham; StealthHint.TextSize = 9; StealthHint.TextWrapped = true; StealthHint.Parent = StealthFrame; Instance.new("UICorner", StealthHint).CornerRadius = UDim.new(0, 6)
+
+local PredPowerBtn = Instance.new("TextButton"); PredPowerBtn.Size = UDim2.new(1, -16, 0, 24); PredPowerBtn.Position = UDim2.fromOffset(8, 2); PredPowerBtn.BackgroundColor3 = Color3.fromRGB(70, 28, 32); PredPowerBtn.Text = "التوقعات: مطفى (اضغط للتشغيل)"; PredPowerBtn.TextColor3 = Color3.fromRGB(255, 130, 130); PredPowerBtn.Font = Enum.Font.GothamBold; PredPowerBtn.TextSize = 9; PredPowerBtn.Parent = PredictFrame; Instance.new("UICorner", PredPowerBtn).CornerRadius = UDim.new(0, 5)
+local PredTopBar = Instance.new("Frame"); PredTopBar.Size = UDim2.new(1, -16, 0, 24); PredTopBar.Position = UDim2.fromOffset(8, 29); PredTopBar.BackgroundTransparency = 1; PredTopBar.Parent = PredictFrame
+local function mkPredBtn(txt, x, w, col)
+	local b = Instance.new("TextButton"); b.Size = UDim2.fromOffset(w, 22); b.Position = UDim2.fromOffset(x, 1); b.BackgroundColor3 = col; b.Text = txt; b.TextColor3 = Color3.fromRGB(255, 255, 255); b.Font = Enum.Font.GothamBold; b.TextSize = 8; b.Parent = PredTopBar; Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+	return b
+end
+local PredModeBtn = mkPredBtn("4v4", 0, 42, Color3.fromRGB(45, 115, 195))
+local PredBoxBtn = mkPredBtn("مربع3D", 46, 56, Color3.fromRGB(195, 55, 55))
+local PredPathBtn = mkPredBtn("طريق", 106, 48, Color3.fromRGB(210, 110, 35))
+local PredRoundBtn = mkPredBtn("R+", 158, 34, Color3.fromRGB(95, 65, 185))
+local PredWLBtn = mkPredBtn("استثناء", 196, 52, Color3.fromRGB(45, 52, 66))
+local PredResetBtn = mkPredBtn("تصفير", 252, 44, Color3.fromRGB(115, 35, 45))
+local PredCanvas = Instance.new("Frame"); PredCanvas.Size = UDim2.new(1, -16, 1, -93); PredCanvas.Position = UDim2.fromOffset(8, 57); PredCanvas.BackgroundColor3 = Color3.fromRGB(3, 4, 7); PredCanvas.BorderSizePixel = 0; PredCanvas.ClipsDescendants = true; PredCanvas.Parent = PredictFrame; Instance.new("UICorner", PredCanvas).CornerRadius = UDim.new(0, 6)
+local PredMapLayer = Instance.new("Frame"); PredMapLayer.Size = UDim2.fromScale(1, 1); PredMapLayer.BackgroundTransparency = 1; PredMapLayer.Parent = PredCanvas
+local PredMarkerLayer = Instance.new("Frame"); PredMarkerLayer.Size = UDim2.fromScale(1, 1); PredMarkerLayer.BackgroundTransparency = 1; PredMarkerLayer.Parent = PredCanvas
+local PredStatusBar = Instance.new("TextLabel"); PredStatusBar.Size = UDim2.new(1, -16, 0, 30); PredStatusBar.Position = UDim2.new(0, 8, 1, -34); PredStatusBar.BackgroundTransparency = 1; PredStatusBar.Text = "التوقعات مطفية"; PredStatusBar.TextColor3 = Color3.fromRGB(200, 200, 210); PredStatusBar.TextXAlignment = Enum.TextXAlignment.Right; PredStatusBar.TextWrapped = true; PredStatusBar.Font = Enum.Font.GothamBold; PredStatusBar.TextSize = 8; PredStatusBar.Parent = PredictFrame
+
+local StealthPopup = Instance.new("Frame"); StealthPopup.Name = "DetachedStealthMenu"; StealthPopup.Size = UDim2.fromOffset(168, 114); StealthPopup.Position = UDim2.new(0.12, 308, 0.22, 0); StealthPopup.BackgroundColor3 = Color3.fromRGB(16, 16, 20); StealthPopup.BorderSizePixel = 0; StealthPopup.Visible = false; StealthPopup.Active = true; StealthPopup.Parent = ScreenGui; Instance.new("UICorner", StealthPopup).CornerRadius = UDim.new(0, 7); Instance.new("UIStroke", StealthPopup).Color = Color3.fromRGB(60, 120, 220)
+local StealthHeader = Instance.new("TextLabel"); StealthHeader.Size = UDim2.new(1, -46, 0, 22); StealthHeader.BackgroundColor3 = Color3.fromRGB(26, 26, 34); StealthHeader.Text = "تحت الأرض 30"; StealthHeader.TextColor3 = Color3.fromRGB(255, 255, 255); StealthHeader.Font = Enum.Font.GothamBold; StealthHeader.TextSize = 9; StealthHeader.Parent = StealthPopup; Instance.new("UICorner", StealthHeader).CornerRadius = UDim.new(0, 7)
+local PopupCollapseBtn = Instance.new("TextButton"); PopupCollapseBtn.Size = UDim2.fromOffset(22, 22); PopupCollapseBtn.Position = UDim2.new(1, -44, 0, 0); PopupCollapseBtn.BackgroundColor3 = Color3.fromRGB(36, 36, 46); PopupCollapseBtn.Text = "-"; PopupCollapseBtn.TextColor3 = Color3.fromRGB(255, 255, 255); PopupCollapseBtn.Font = Enum.Font.GothamBold; PopupCollapseBtn.TextSize = 10; PopupCollapseBtn.Parent = StealthPopup; Instance.new("UICorner", PopupCollapseBtn).CornerRadius = UDim.new(0, 6)
+local PopupCloseBtn = Instance.new("TextButton"); PopupCloseBtn.Size = UDim2.fromOffset(22, 22); PopupCloseBtn.Position = UDim2.new(1, -22, 0, 0); PopupCloseBtn.BackgroundColor3 = Color3.fromRGB(115, 32, 32); PopupCloseBtn.Text = "×"; PopupCloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255); PopupCloseBtn.Font = Enum.Font.GothamBold; PopupCloseBtn.TextSize = 12; PopupCloseBtn.Parent = StealthPopup; Instance.new("UICorner", PopupCloseBtn).CornerRadius = UDim.new(0, 6)
+makeDraggable(StealthHeader, StealthPopup)
+local StealthBody = Instance.new("Frame"); StealthBody.Size = UDim2.new(1, 0, 1, -22); StealthBody.Position = UDim2.fromOffset(0, 22); StealthBody.BackgroundTransparency = 1; StealthBody.Parent = StealthPopup
+local DownBtn = Instance.new("TextButton"); DownBtn.Size = UDim2.fromOffset(76, 24); DownBtn.Position = UDim2.fromOffset(6, 5); DownBtn.BackgroundColor3 = Color3.fromRGB(40, 110, 220); DownBtn.Text = "انزل"; DownBtn.TextColor3 = Color3.fromRGB(255, 255, 255); DownBtn.Font = Enum.Font.GothamBold; DownBtn.TextSize = 9; DownBtn.Parent = StealthBody; Instance.new("UICorner", DownBtn).CornerRadius = UDim.new(0, 5)
+local UpBtn = Instance.new("TextButton"); UpBtn.Size = UDim2.fromOffset(76, 24); UpBtn.Position = UDim2.fromOffset(86, 5); UpBtn.BackgroundColor3 = Color3.fromRGB(35, 165, 95); UpBtn.Text = "اطلع"; UpBtn.TextColor3 = Color3.fromRGB(255, 255, 255); UpBtn.Font = Enum.Font.GothamBold; UpBtn.TextSize = 9; UpBtn.Parent = StealthBody; Instance.new("UICorner", UpBtn).CornerRadius = UDim.new(0, 5)
+local MinusBtn = Instance.new("TextButton"); MinusBtn.Size = UDim2.fromOffset(38, 22); MinusBtn.Position = UDim2.fromOffset(6, 33); MinusBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 55); MinusBtn.Text = "-5"; MinusBtn.TextColor3 = Color3.fromRGB(255, 255, 255); MinusBtn.Font = Enum.Font.GothamBold; MinusBtn.TextSize = 9; MinusBtn.Parent = StealthBody; Instance.new("UICorner", MinusBtn).CornerRadius = UDim.new(0, 5)
+local DepthLabel = Instance.new("TextLabel"); DepthLabel.Size = UDim2.fromOffset(78, 22); DepthLabel.Position = UDim2.fromOffset(48, 33); DepthLabel.BackgroundColor3 = Color3.fromRGB(24, 24, 30); DepthLabel.Text = tostring(CONFIG.StealthDepth); DepthLabel.TextColor3 = Color3.fromRGB(160, 220, 255); DepthLabel.Font = Enum.Font.GothamBold; DepthLabel.TextSize = 9; DepthLabel.Parent = StealthBody; Instance.new("UICorner", DepthLabel).CornerRadius = UDim.new(0, 5)
+local PlusBtn = Instance.new("TextButton"); PlusBtn.Size = UDim2.fromOffset(32, 22); PlusBtn.Position = UDim2.fromOffset(130, 33); PlusBtn.BackgroundColor3 = Color3.fromRGB(45, 45, 55); PlusBtn.Text = "+5"; PlusBtn.TextColor3 = Color3.fromRGB(255, 255, 255); PlusBtn.Font = Enum.Font.GothamBold; PlusBtn.TextSize = 9; PlusBtn.Parent = StealthBody; Instance.new("UICorner", PlusBtn).CornerRadius = UDim.new(0, 5)
+local StealthStatus = Instance.new("TextLabel"); StealthStatus.Size = UDim2.new(1, -12, 0, 24); StealthStatus.Position = UDim2.fromOffset(6, 60); StealthStatus.BackgroundTransparency = 1; StealthStatus.Text = "جاهز (30)"; StealthStatus.TextColor3 = Color3.fromRGB(180, 255, 190); StealthStatus.Font = Enum.Font.GothamBold; StealthStatus.TextSize = 8; StealthStatus.TextWrapped = true; StealthStatus.Parent = StealthBody
+
+local WhitelistFrame = Instance.new("Frame"); WhitelistFrame.Size = UDim2.fromOffset(156, 322); WhitelistFrame.Position = UDim2.new(0.12, 318, 0.16, 0); WhitelistFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 15); WhitelistFrame.BorderSizePixel = 0; WhitelistFrame.Visible = false; WhitelistFrame.Active = true; WhitelistFrame.Parent = ScreenGui; Instance.new("UICorner", WhitelistFrame).CornerRadius = UDim.new(0, 8)
+local WLTitle = Instance.new("TextLabel"); WLTitle.Size = UDim2.new(1, 0, 0, 24); WLTitle.BackgroundColor3 = Color3.fromRGB(25, 25, 35); WLTitle.Text = "قائمة الاستثناء"; WLTitle.TextColor3 = Color3.fromRGB(255, 255, 255); WLTitle.Font = Enum.Font.GothamBold; WLTitle.TextSize = 9; WLTitle.Parent = WhitelistFrame; Instance.new("UICorner", WLTitle).CornerRadius = UDim.new(0, 8)
+local ScrollingList = Instance.new("ScrollingFrame"); ScrollingList.Size = UDim2.new(1, -8, 1, -30); ScrollingList.Position = UDim2.fromOffset(4, 27); ScrollingList.BackgroundTransparency = 1; ScrollingList.CanvasSize = UDim2.fromOffset(0, 0); ScrollingList.AutomaticCanvasSize = Enum.AutomaticSize.Y; ScrollingList.ScrollBarThickness = 3; ScrollingList.Parent = WhitelistFrame
+Instance.new("UIListLayout", ScrollingList).Padding = UDim.new(0, 3)
+
+local whitelistOpenBeforeHUDHide = false
+local currentTab = "basic"
+local isCollapsed = false
+local function applyHUDVisibility()
+	MainFrame.Visible = CONFIG.HUDVisible
+	if CONFIG.HUDVisible then
+		WhitelistFrame.Visible = whitelistOpenBeforeHUDHide
+		StealthPopup.Visible = CONFIG.StealthPopupOpen
+		HudPill.Text = "N R D"; HudPill.TextColor3 = Color3.fromRGB(90, 255, 140)
+	else
+		whitelistOpenBeforeHUDHide = WhitelistFrame.Visible
+		WhitelistFrame.Visible = false; StealthPopup.Visible = false; closeHitboxMenus()
+		HudPill.Text = "N R D (مصغّر)"; HudPill.TextColor3 = Color3.fromRGB(255, 190, 70)
+	end
+end
+local popupCollapsed = false
+local function syncExternalStealthUI()
+	StealthPopup.Visible = CONFIG.HUDVisible and CONFIG.StealthPopupOpen
+	StealthPopup.Size = popupCollapsed and UDim2.fromOffset(168, 22) or UDim2.fromOffset(168, 114)
+	StealthBody.Visible = not popupCollapsed
+	PopupCollapseBtn.Text = popupCollapsed and "+" or "-"
+	ExternalStealthBtn.Text = CONFIG.StealthPopupOpen and "قائمة تخفي خارجية: مفعل" or "قائمة تخفي خارجية: معطل"
+	ExternalStealthBtn.TextColor3 = CONFIG.StealthPopupOpen and Color3.fromRGB(90, 255, 140) or Color3.fromRGB(255, 120, 120)
+	ExternalStealthBtn.BackgroundColor3 = CONFIG.StealthPopupOpen and Color3.fromRGB(24, 48, 36) or Color3.fromRGB(32, 32, 42)
+end
+HudPill.MouseButton1Click:Connect(function() CONFIG.HUDVisible = not CONFIG.HUDVisible; applyHUDVisibility() end)
+ExternalStealthBtn.MouseButton1Click:Connect(function() CONFIG.StealthPopupOpen = not CONFIG.StealthPopupOpen; syncExternalStealthUI() end)
+PopupCollapseBtn.MouseButton1Click:Connect(function() popupCollapsed = not popupCollapsed; syncExternalStealthUI() end)
+PopupCloseBtn.MouseButton1Click:Connect(function() CONFIG.StealthPopupOpen = false; syncExternalStealthUI() end)
+
+local scanPredMap, clearPredPoolForWhitelisted, syncPredPowerUI
+local function applyTabState()
+	closeHitboxMenus()
+	if isCollapsed then
+		TabBar.Visible = false; BodyFrame.Visible = false; StealthFrame.Visible = false; PredictFrame.Visible = false
+		MainFrame.Size = UDim2.fromOffset(296, 24); CollapseBtn.Text = "+"
+		return
+	end
+	TabBar.Visible = true; CollapseBtn.Text = "-"
+	BodyFrame.Visible = (currentTab == "basic")
+	StealthFrame.Visible = (currentTab == "stealth")
+	PredictFrame.Visible = (currentTab == "predict")
+	MainFrame.Size = (currentTab == "predict") and UDim2.fromOffset(312, 388) or UDim2.fromOffset(296, 322)
+	BasicTabBtn.BackgroundColor3 = (currentTab == "basic") and Color3.fromRGB(45, 95, 195) or Color3.fromRGB(26, 26, 32)
+	StealthTabBtn.BackgroundColor3 = (currentTab == "stealth") and Color3.fromRGB(45, 95, 195) or Color3.fromRGB(26, 26, 32)
+	PredictTabBtn.BackgroundColor3 = (currentTab == "predict") and Color3.fromRGB(165, 45, 55) or Color3.fromRGB(26, 26, 32)
+	if currentTab == "predict" and scanPredMap then task.defer(scanPredMap) end
+end
+BasicTabBtn.MouseButton1Click:Connect(function() currentTab = "basic"; applyTabState() end)
+StealthTabBtn.MouseButton1Click:Connect(function() currentTab = "stealth"; applyTabState() end)
+PredictTabBtn.MouseButton1Click:Connect(function() currentTab = "predict"; applyTabState() end)
+CollapseBtn.MouseButton1Click:Connect(function() isCollapsed = not isCollapsed; applyTabState() end)
+
+local function isPlayerWhitelisted(playerName)
+	for _, name in ipairs(CONFIG.Whitelist) do
+		if name:lower() == playerName:lower() then return true end
+	end
+	return false
+end
+local function refreshWhitelistUI()
+	for _, child in ipairs(ScrollingList:GetChildren()) do
+		if child:IsA("TextButton") then child:Destroy() end
+	end
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer then
+			local pBtn = Instance.new("TextButton")
+			pBtn.Size = UDim2.new(1, 0, 0, 24); pBtn.BackgroundColor3 = Color3.fromRGB(25, 25, 25); pBtn.Font = Enum.Font.GothamBold; pBtn.TextSize = 8; pBtn.Parent = ScrollingList
+			Instance.new("UICorner", pBtn).CornerRadius = UDim.new(0, 5)
+			local skip = isPlayerWhitelisted(player.Name)
+			pBtn.Text = (skip and "[مستثنى] " or "[مستهدف] ") .. player.Name
+			pBtn.TextColor3 = skip and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90)
+			pBtn.MouseButton1Click:Connect(function()
+				for idx, name in ipairs(CONFIG.Whitelist) do
+					if name:lower() == player.Name:lower() then
+						table.remove(CONFIG.Whitelist, idx)
+						refreshWhitelistUI()
+						return
+					end
+				end
+				table.insert(CONFIG.Whitelist, player.Name)
+				if clearPredPoolForWhitelisted then clearPredPoolForWhitelisted(player.Name) end
+				refreshWhitelistUI()
+			end)
+		end
+	end
+end
+local function toggleWhitelistPanel()
+	WhitelistFrame.Visible = not WhitelistFrame.Visible
+	whitelistOpenBeforeHUDHide = WhitelistFrame.Visible
+	if WhitelistFrame.Visible then refreshWhitelistUI() end
+end
+WhitelistMenuBtn.MouseButton1Click:Connect(toggleWhitelistPanel)
+PredWLBtn.MouseButton1Click:Connect(toggleWhitelistPanel)
+Players.PlayerAdded:Connect(function() if WhitelistFrame.Visible then refreshWhitelistUI() end end)
+Players.PlayerRemoving:Connect(function() if WhitelistFrame.Visible then refreshWhitelistUI() end end)
+
+local espData = {}
+local function getStableAnchor(character)
+	if not character then return nil end
+	return character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso") or character:FindFirstChild("Head")
+end
+local function clearPlayerESP(player)
+	local entry = espData[player]
+	if entry then
+		pcall(function()
+			if entry.Highlight and entry.Highlight.Parent then entry.Highlight:Destroy() end
+			if entry.Billboard and entry.Billboard.Parent then entry.Billboard:Destroy() end
+		end)
+		espData[player] = nil
+	end
+end
+local function buildPlayerESP(player, character)
+	if player == LocalPlayer or not character then return end
+	clearPlayerESP(player)
+	local anchor = getStableAnchor(character); if not anchor then return end
+	local highlight = Instance.new("Highlight"); highlight.Name = "StyleESP_Highlight"; highlight.Adornee = character; highlight.FillTransparency = CONFIG.ESPFillTransparency; highlight.OutlineTransparency = CONFIG.ESPOutlineTransparency; highlight.OutlineColor = CONFIG.ESPOutlineColor; highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop; highlight.Parent = character
+	local billboard = Instance.new("BillboardGui"); billboard.Name = "StyleESP_Tag"; billboard.Adornee = anchor; billboard.AlwaysOnTop = true; billboard.Size = UDim2.fromOffset(math.max(CONFIG.ESPBarWidth + 90, 170), 28); billboard.StudsOffset = CONFIG.ESPFixedOffset; billboard.Parent = ESPGui
+	local uiScale = Instance.new("UIScale"); uiScale.Scale = 1; uiScale.Parent = billboard
+	local nameLabel = Instance.new("TextLabel"); nameLabel.Size = UDim2.new(1, 0, 0, 15); nameLabel.BackgroundTransparency = 1; nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255); nameLabel.TextStrokeTransparency = 0.1; nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0); nameLabel.Font = Enum.Font.GothamBold; nameLabel.TextSize = CONFIG.ESPTextSize; nameLabel.Parent = billboard
+	local barBg = Instance.new("Frame"); barBg.AnchorPoint = Vector2.new(0.5, 0); barBg.Position = UDim2.new(0.5, 0, 0, 17); barBg.Size = UDim2.fromOffset(CONFIG.ESPBarWidth, CONFIG.ESPBarHeight); barBg.BackgroundColor3 = Color3.fromRGB(15, 15, 15); barBg.BorderSizePixel = 0; barBg.Parent = billboard; Instance.new("UICorner", barBg).CornerRadius = UDim.new(0, 2)
+	local barFill = Instance.new("Frame"); barFill.Size = UDim2.new(1, 0, 1, 0); barFill.BackgroundColor3 = Color3.fromRGB(0, 225, 45); barFill.BorderSizePixel = 0; barFill.Parent = barBg; Instance.new("UICorner", barFill).CornerRadius = UDim.new(0, 2)
+	espData[player] = { Highlight = highlight, Billboard = billboard, Scale = uiScale, NameLabel = nameLabel, BarFill = barFill }
+end
+local function hookPlayer(player)
+	if player == LocalPlayer then return end
+	if player.Character then task.defer(function() buildPlayerESP(player, player.Character) end) end
+	player.CharacterAdded:Connect(function(char) task.wait(0.25); buildPlayerESP(player, char) end)
+end
+for _, player in ipairs(Players:GetPlayers()) do hookPlayer(player) end
+Players.PlayerAdded:Connect(hookPlayer)
+Players.PlayerRemoving:Connect(clearPlayerESP)
+
+local function refreshAllESP()
+	local camera = Workspace.CurrentCamera; if not camera then return end
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer then
+			pcall(function()
+				local char = player.Character; local hum = char and char:FindFirstChildOfClass("Humanoid"); local anchor = getStableAnchor(char)
+				local entry = espData[player]
+				if (not entry or not entry.Billboard or not entry.Billboard.Parent) and char and anchor then buildPlayerESP(player, char); entry = espData[player] end
+				if not entry then return end
+				local whitelisted = isPlayerWhitelisted(player.Name)
+				local shouldHide = (not CONFIG.ESPActive) or (whitelisted and not CONFIG.ESPKeepWhitelisted) or (not char) or (not hum) or (not anchor) or (hum.Health <= 0)
+				if shouldHide then entry.Billboard.Enabled = false; if entry.Highlight then entry.Highlight.Enabled = false end; return end
+				local dist = (anchor.Position - camera.CFrame.Position).Magnitude
+				if dist > CONFIG.ESPMaxDistance then entry.Billboard.Enabled = false; if entry.Highlight then entry.Highlight.Enabled = false end; return end
+				entry.Billboard.Adornee = anchor; entry.Billboard.StudsOffset = CONFIG.ESPFixedOffset; entry.Billboard.Enabled = true; entry.Scale.Scale = math.clamp(45 / math.max(dist, 1), CONFIG.ESPMinScale, CONFIG.ESPMaxScale)
+				local color = whitelisted and CONFIG.ESPWhitelistColor or CONFIG.ESPOutlineColor
+				if entry.Highlight and entry.Highlight.Parent then entry.Highlight.Adornee = char; entry.Highlight.Enabled = true; entry.Highlight.OutlineColor = color end
+				entry.NameLabel.Text = whitelisted and ("[مستثنى] " .. player.Name) or player.Name; entry.NameLabel.TextColor3 = color
+				local ratio = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
+				entry.BarFill.Size = UDim2.new(ratio, 0, 1, 0); entry.BarFill.BackgroundColor3 = ratio > 0.5 and Color3.fromRGB(0, 225, 45) or (ratio > 0.25 and Color3.fromRGB(245, 195, 30) or Color3.fromRGB(235, 55, 55))
+			end)
+		end
+	end
+end
+
+local arrowsMap = {}
+local function getArrowEntry(player)
+	if arrowsMap[player] then return arrowsMap[player] end
+	local holder = Instance.new("Frame"); holder.Size = UDim2.fromOffset(42, 48); holder.AnchorPoint = Vector2.new(0.5, 0.5); holder.BackgroundTransparency = 1; holder.Visible = false; holder.Parent = ArrowGui
+	local arrow = Instance.new("TextLabel"); arrow.Size = UDim2.fromOffset(30, 30); arrow.Position = UDim2.new(0.5, 0, 0, 0); arrow.AnchorPoint = Vector2.new(0.5, 0); arrow.BackgroundTransparency = 1; arrow.Text = "▲"; arrow.TextScaled = true; arrow.Font = Enum.Font.GothamBlack; arrow.TextStrokeTransparency = 0.2; arrow.Parent = holder
+	local distLbl = Instance.new("TextLabel"); distLbl.Size = UDim2.new(1, 0, 0, 14); distLbl.Position = UDim2.new(0, 0, 1, -14); distLbl.BackgroundTransparency = 1; distLbl.TextStrokeTransparency = 0.25; distLbl.Font = Enum.Font.GothamBold; distLbl.TextSize = 9; distLbl.Parent = holder
+	arrowsMap[player] = { Holder = holder, Arrow = arrow, Dist = distLbl }
+	return arrowsMap[player]
+end
+local function getArrowDistanceColor(dist)
+	if dist <= CONFIG.ArrowNearDist then return Color3.fromRGB(255, 65, 65) elseif dist <= CONFIG.ArrowMidDist then return Color3.fromRGB(255, 165, 40) else return Color3.fromRGB(70, 235, 110) end
+end
+Players.PlayerRemoving:Connect(function(player) if arrowsMap[player] then pcall(function() arrowsMap[player].Holder:Destroy() end); arrowsMap[player] = nil end end)
+local function updateBlindSpotArrows()
+	local cam = Workspace.CurrentCamera
+	if not cam or not CONFIG.ArrowsActive then for _, entry in pairs(arrowsMap) do entry.Holder.Visible = false end; return end
+	local viewport = cam.ViewportSize; local center = Vector2.new(viewport.X / 2, viewport.Y / 2); local radius = math.min(viewport.X, viewport.Y) * CONFIG.ArrowRadiusRatio
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer then
+			local entry = getArrowEntry(player)
+			if isPlayerWhitelisted(player.Name) then entry.Holder.Visible = false
+			else
+				local char = player.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart"); local hum = char and char:FindFirstChildOfClass("Humanoid")
+				if hrp and hum and hum.Health > 0 then
+					local dist = (hrp.Position - cam.CFrame.Position).Magnitude
+					if dist > CONFIG.ArrowMaxDist then entry.Holder.Visible = false
+					else
+						local screenPos, onScreen = cam:WorldToViewportPoint(hrp.Position); local dir = Vector2.new(screenPos.X - center.X, screenPos.Y - center.Y)
+						if screenPos.Z < 0 then dir = -dir; onScreen = false end
+						if not onScreen and dir.Magnitude > 1 then
+							local unit = dir.Unit; local pos = center + unit * radius; local col = getArrowDistanceColor(dist)
+							entry.Holder.Position = UDim2.fromOffset(pos.X, pos.Y); entry.Arrow.Rotation = math.deg(math.atan2(unit.Y, unit.X)) + 90; entry.Arrow.TextColor3 = col
+							entry.Dist.Text = tostring(math.floor(dist)) .. "m"; entry.Dist.TextColor3 = col; entry.Dist.Visible = CONFIG.ArrowShowDist; entry.Holder.Visible = true
+						else entry.Holder.Visible = false end
+					end
+				else entry.Holder.Visible = false end
+			end
+		end
+	end
+end
+
+local function isTargetVisible(targetPart)
+	if not CONFIG.WallCheck then return true end
+	local cam = Workspace.CurrentCamera; if not cam then return false end
+	local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude; params.IgnoreWater = true; params.FilterDescendantsInstances = { LocalPlayer.Character, targetPart.Parent }
+	return Workspace:Raycast(cam.CFrame.Position, targetPart.Position - cam.CFrame.Position, params) == nil
+end
+local function getBestTargetWithinFOV()
+	local cam = Workspace.CurrentCamera; if not cam then return nil end
+	local closest, shortest = nil, math.huge; local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer and player.Character and not isPlayerWhitelisted(player.Name) then
+			local hum = player.Character:FindFirstChildOfClass("Humanoid"); local head = player.Character:FindFirstChild("Head")
+			if hum and hum.Health > 0 and head and isTargetVisible(head) then
+				local sp, onScreen = cam:WorldToViewportPoint(head.Position)
+				if onScreen then local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude; if d <= CONFIG.FOVRadius and d < shortest then shortest = d; closest = head end end
+			end
+		end
+	end
+	return closest
+end
+local function getTorsoPart(char) return char and (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")) end
+local function restoreHitboxes()
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer then
+			pcall(function()
+				local char = player.Character; local head = char and char:FindFirstChild("Head"); local origHead = head and head:GetAttribute("OrigHeadSize"); if head and origHead then head.Size = origHead end
+				local torso = getTorsoPart(char); local origTorso = torso and torso:GetAttribute("OrigTorsoSize"); if torso and origTorso then torso.Size = origTorso end
+			end)
+		end
+	end
+end
+local function syncHitboxMenuColors()
+	local isExp = (CONFIG.HitboxMode == "Expand_Head" or CONFIG.HitboxMode == "Expand_Torso"); local isPen = (CONFIG.HitboxMode == "Penetration_Head" or CONFIG.HitboxMode == "Penetration_Torso")
+	ExpandOptionBtn.BackgroundColor3 = isExp and Color3.fromRGB(32, 75, 45) or Color3.fromRGB(28, 30, 38); PenetrationOptionBtn.BackgroundColor3 = isPen and Color3.fromRGB(85, 58, 24) or Color3.fromRGB(28, 30, 38)
+	ExpandHeadBtn.BackgroundColor3 = (CONFIG.HitboxMode == "Expand_Head") and Color3.fromRGB(45, 120, 65) or Color3.fromRGB(28, 34, 30); ExpandTorsoBtn.BackgroundColor3 = (CONFIG.HitboxMode == "Expand_Torso") and Color3.fromRGB(45, 120, 65) or Color3.fromRGB(28, 34, 30)
+	PenHeadBtn.BackgroundColor3 = (CONFIG.HitboxMode == "Penetration_Head") and Color3.fromRGB(145, 92, 28) or Color3.fromRGB(36, 30, 24); PenTorsoBtn.BackgroundColor3 = (CONFIG.HitboxMode == "Penetration_Torso") and Color3.fromRGB(145, 92, 28) or Color3.fromRGB(36, 30, 24)
+end
+local function setHitboxMode(mode)
+	restoreHitboxes(); CONFIG.HitboxMode = (CONFIG.HitboxMode == mode) and "None" or mode
+	CONFIG.ExpandEnabled = (CONFIG.HitboxMode == "Expand_Head" or CONFIG.HitboxMode == "Expand_Torso"); CONFIG.PenetrationEnabled = (CONFIG.HitboxMode == "Penetration_Head" or CONFIG.HitboxMode == "Penetration_Torso")
+	syncHeadGlobals(); syncHitboxMenuColors()
+	if CONFIG.HitboxMode == "Expand_Head" then ModeDropdownBtn.Text = "وضع الضرب: تكبير رأس ▼"; ModeDropdownBtn.TextColor3 = Color3.fromRGB(90, 255, 90); StatusLabel.Text = "الحالة: تكبير رأس"
+	elseif CONFIG.HitboxMode == "Expand_Torso" then ModeDropdownBtn.Text = "وضع الضرب: تكبير جسم ▼"; ModeDropdownBtn.TextColor3 = Color3.fromRGB(90, 255, 90); StatusLabel.Text = "الحالة: تكبير جسم"
+	elseif CONFIG.HitboxMode == "Penetration_Head" then ModeDropdownBtn.Text = "وضع الضرب: تخريم رأس ▼"; ModeDropdownBtn.TextColor3 = Color3.fromRGB(255, 190, 70); StatusLabel.Text = "الحالة: تخريم رأس"
+	elseif CONFIG.HitboxMode == "Penetration_Torso" then ModeDropdownBtn.Text = "وضع الضرب: تخريم جسم ▼"; ModeDropdownBtn.TextColor3 = Color3.fromRGB(255, 190, 70); StatusLabel.Text = "الحالة: تخريم جسم"
+	else ModeDropdownBtn.Text = "وضع الضرب: معطل ▼"; ModeDropdownBtn.TextColor3 = Color3.fromRGB(160, 200, 255); StatusLabel.Text = "الحالة: جاهز" end
+	closeHitboxMenus()
+end
+local function updateHitboxes()
+	if CONFIG.HitboxMode == "None" then return end
+	local targetHead = (CONFIG.HitboxMode == "Expand_Head" or CONFIG.HitboxMode == "Penetration_Head"); local targetTorso = (CONFIG.HitboxMode == "Expand_Torso" or CONFIG.HitboxMode == "Penetration_Torso")
+	local headSizeVal = CONFIG.PenetrationEnabled and CONFIG.WallKillHeadSize or CONFIG.HeadSize; local torsoSizeVal = CONFIG.PenetrationEnabled and CONFIG.WallKillTorsoSize or CONFIG.TorsoSize
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer and not isPlayerWhitelisted(player.Name) then
+			pcall(function()
+				local char = player.Character; local head = char and char:FindFirstChild("Head"); local torso = getTorsoPart(char)
+				if head and head:IsA("BasePart") then
+					if not head:GetAttribute("OrigHeadSize") then head:SetAttribute("OrigHeadSize", head.Size) end
+					if targetHead then local face = head:FindFirstChild("face"); if face then face:Destroy() end; head.Size = Vector3.new(headSizeVal, headSizeVal, headSizeVal); head.Transparency = 1; head.CanCollide = false; head.Massless = true
+					else local origHead = head:GetAttribute("OrigHeadSize"); if origHead then head.Size = origHead end end
+				end
+				if torso and torso:IsA("BasePart") then
+					if not torso:GetAttribute("OrigTorsoSize") then torso:SetAttribute("OrigTorsoSize", torso.Size) end
+					if targetTorso then torso.Size = Vector3.new(torsoSizeVal, torsoSizeVal, torsoSizeVal); torso.Transparency = 1; torso.CanCollide = false; torso.Massless = true
+					else local origTorso = torso:GetAttribute("OrigTorsoSize"); if origTorso then torso.Size = origTorso end end
+				end
+			end)
+		end
+	end
+end
+
+local savedLighting = { GlobalShadows = Lighting.GlobalShadows, FogEnd = Lighting.FogEnd }
+local function optimizePart(obj)
+	if not CONFIG.BoostActive then return end
+	if obj:IsA("BasePart") then if CONFIG.SimplifyMaterials then obj.Material = Enum.Material.SmoothPlastic; obj.Reflectance = 0 end; if CONFIG.DisableShadows then obj.CastShadow = false end
+	elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("PostEffect") then if CONFIG.DisableEffects then obj.Enabled = false end end
+end
+local function applyLightingBoost() pcall(function() Lighting.GlobalShadows = CONFIG.BoostActive and false or savedLighting.GlobalShadows; Lighting.FogEnd = CONFIG.BoostActive and 9e9 or savedLighting.FogEnd end) end
+local function runMapBoost() applyLightingBoost(); if not CONFIG.BoostActive then return end; for _, desc in ipairs(Workspace:GetDescendants()) do pcall(optimizePart, desc) end end
+
+local isUnderground, savedSurfacePos, underY = false, nil, nil
+local savedCollisions, floorStabilizer, spawnToken = {}, nil, 0
+local function getHRP() local c = LocalPlayer.Character; return c and c:FindFirstChild("HumanoidRootPart") end
+local function removeStabilizer() if floorStabilizer and floorStabilizer.Parent then floorStabilizer:Destroy() end; floorStabilizer = nil end
+local function ensureStabilizer(hrp)
+	if not hrp then return end
+	if not floorStabilizer or floorStabilizer.Parent ~= hrp then removeStabilizer(); local bv = Instance.new("BodyVelocity"); bv.Name = "UnderFloorStabilizer"; bv.MaxForce = Vector3.new(0, 1e5, 0); bv.Velocity = Vector3.zero; bv.P = 1250; bv.Parent = hrp; floorStabilizer = bv end
+end
+local function getMinSafeY(referenceY) local dh = Workspace.FallenPartsDestroyHeight; if typeof(dh) == "number" and dh > -45000 and dh < (referenceY or 0) then return dh + CONFIG.StealthSafeMargin end; return (referenceY or 0) - 300 end
+local function setCharacterNoClip(enabled)
+	local char = LocalPlayer.Character; if not char then return end
+	if enabled then for _, part in ipairs(char:GetDescendants()) do if part:IsA("BasePart") then if savedCollisions[part] == nil then savedCollisions[part] = part.CanCollide end; part.CanCollide = false end end
+	else for part, wasCollidable in pairs(savedCollisions) do if part and part.Parent then part.CanCollide = wasCollidable end end; savedCollisions = {} end
+end
+local function placeOnce(targetCFrame)
+	local char, hrp = LocalPlayer.Character, getHRP(); if not char or not hrp then return end
+	hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero; pcall(function() char:PivotTo(targetCFrame) end); hrp.CFrame = targetCFrame
+end
+local function goDown(keepSavedSurface)
+	local hrp = getHRP(); if not hrp then return end
+	if not keepSavedSurface or not savedSurfacePos then savedSurfacePos = hrp.Position end
+	local baseY = savedSurfacePos.Y; local requestedY = baseY - CONFIG.StealthDepth; local minSafeY = getMinSafeY(baseY)
+	if requestedY <= minSafeY then if CONFIG.StealthAutoRescueUp then StealthStatus.Text = "حد الموت"; return end; requestedY = minSafeY; StealthStatus.Text = "محمي: " .. tostring(math.floor(minSafeY)) else StealthStatus.Text = "تحت: " .. tostring(CONFIG.StealthDepth) end
+	underY = requestedY; isUnderground = true; if CONFIG.StealthNoClip then setCharacterNoClip(true) end; ensureStabilizer(hrp); placeOnce(CFrame.new(hrp.Position.X, underY, hrp.Position.Z) * hrp.CFrame.Rotation)
+end
+local function goUp(reasonText)
+	local hrp = getHRP(); if not hrp then return end
+	spawnToken += 1; isUnderground = false; underY = nil; removeStabilizer(); setCharacterNoClip(false)
+	local dest = savedSurfacePos and Vector3.new(hrp.Position.X, savedSurfacePos.Y + CONFIG.StealthReturnOffset, hrp.Position.Z) or (hrp.Position + Vector3.new(0, CONFIG.StealthDepth + CONFIG.StealthReturnOffset, 0))
+	placeOnce(CFrame.new(dest) * hrp.CFrame.Rotation); StealthStatus.Text = reasonText or "فوق الأرض"
+end
+local function scheduleAutoDown()
+	spawnToken += 1; local currentToken = spawnToken; isUnderground = false; underY = nil; savedSurfacePos = nil; removeStabilizer(); savedCollisions = {}
+	if not CONFIG.StealthAutoDownOnSpawn then return end
+	task.spawn(function()
+		local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait(); local hrp = char:WaitForChild("HumanoidRootPart", 10); local hum = char:WaitForChild("Humanoid", 10)
+		if not hrp or not hum or currentToken ~= spawnToken then return end; task.wait(CONFIG.StealthAutoDownDelay)
+		if currentToken ~= spawnToken or not char.Parent or hum.Health <= 0 then return end; goDown(false)
+	end)
+end
+MinusBtn.MouseButton1Click:Connect(function() CONFIG.StealthDepth = math.max(5, CONFIG.StealthDepth - 5); DepthLabel.Text = tostring(CONFIG.StealthDepth); if isUnderground then goDown(true) end end)
+PlusBtn.MouseButton1Click:Connect(function() CONFIG.StealthDepth = math.min(250, CONFIG.StealthDepth + 5); DepthLabel.Text = tostring(CONFIG.StealthDepth); if isUnderground then goDown(true) end end)
+DownBtn.MouseButton1Click:Connect(function() goDown(false) end); UpBtn.MouseButton1Click:Connect(function() goUp("فوق الأرض") end)
+AutoDownToggleBtn.MouseButton1Click:Connect(function() CONFIG.StealthAutoDownOnSpawn = not CONFIG.StealthAutoDownOnSpawn; AutoDownToggleBtn.Text = CONFIG.StealthAutoDownOnSpawn and "نزول تلقائي عند الظهور: مفعل" or "نزول تلقائي عند الظهور: معطل"; AutoDownToggleBtn.TextColor3 = CONFIG.StealthAutoDownOnSpawn and Color3.fromRGB(90, 255, 140) or Color3.fromRGB(255, 110, 110); AutoDownToggleBtn.BackgroundColor3 = CONFIG.StealthAutoDownOnSpawn and Color3.fromRGB(24, 48, 36) or Color3.fromRGB(45, 25, 25) end)
+
+local lastShotTime = 0
+local function triggerCombat() lastShotTime = os.clock() end
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		local char = LocalPlayer.Character; if char and char:FindFirstChildOfClass("Tool") then triggerCombat() end
+	end
+end)
+local function hookTool(tool) if tool and tool:IsA("Tool") then tool.Activated:Connect(triggerCombat) end end
+LocalPlayer.CharacterAdded:Connect(function(char)
+	defaultJumpPower, defaultJumpHeight = nil, nil; char.ChildAdded:Connect(hookTool)
+	for _, c in ipairs(char:GetChildren()) do hookTool(c) end
+	task.wait(0.2); applyJumpPower(); scheduleAutoDown()
+end)
+if LocalPlayer.Character then LocalPlayer.Character.ChildAdded:Connect(hookTool); for _, c in ipairs(LocalPlayer.Character:GetChildren()) do hookTool(c) end end
+
+local predMapCenter = Vector3.zero
+scanPredMap = function()
+	for _, c in ipairs(PredMapLayer:GetChildren()) do c:Destroy() end
+	local hrp = getHRP(); predMapCenter = hrp and Vector3.new(hrp.Position.X, 0, hrp.Position.Z) or Vector3.zero
+	local params = RaycastParams.new(); params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignore = { BeaconFolder }; for _, pl in ipairs(Players:GetPlayers()) do if pl.Character then table.insert(ignore, pl.Character) end end; params.FilterDescendantsInstances = ignore
+	local size = PredCanvas.AbsoluteSize; if size.X < 10 or size.Y < 10 then return end
+	local step = (CONFIG.PredMapRange * 2) / CONFIG.PredMapGridRes; local tile = math.max(3, math.ceil(step * CONFIG.PredMapScale))
+	local minY, maxY = math.huge, -math.huge; local hits = {}
+	for gx = 0, CONFIG.PredMapGridRes do for gz = 0, CONFIG.PredMapGridRes do
+		local wx = predMapCenter.X - CONFIG.PredMapRange + gx * step; local wz = predMapCenter.Z - CONFIG.PredMapRange + gz * step
+		local hit = Workspace:Raycast(Vector3.new(wx, 340, wz), Vector3.new(0, -680, 0), params)
+		if hit then local y = hit.Position.Y; if y < minY then minY = y end; if y > maxY then maxY = y end; table.insert(hits, { x = wx, z = wz, y = y, wall = (hit.Normal.Y < 0.45) }) end
+	end end
+	local span = math.max(1, maxY - minY)
+	for _, h in ipairs(hits) do
+		local t = math.clamp((h.y - minY) / span, 0, 1); local f = Instance.new("Frame"); f.Size = UDim2.fromOffset(tile, tile); f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromOffset(size.X * 0.5 + (h.x - predMapCenter.X) * CONFIG.PredMapScale, size.Y * 0.5 + (h.z - predMapCenter.Z) * CONFIG.PredMapScale)
+		f.BackgroundColor3 = h.wall and Color3.fromRGB(120, 132, 156) or Color3.fromRGB(math.floor(20 + t * 52), math.floor(28 + t * 62), math.floor(42 + t * 76))
+		f.BackgroundTransparency = h.wall and 0.15 or 0.30; f.BorderSizePixel = 0; f.Parent = PredMapLayer
+	end
+end
+local function worldToPredCanvas(pos) local s = PredCanvas.AbsoluteSize; return Vector2.new(s.X * 0.5 + (pos.X - predMapCenter.X) * CONFIG.PredMapScale, s.Y * 0.5 + (pos.Z - predMapCenter.Z) * CONFIG.PredMapScale) end
+local function predRayParams(ignoreChar) local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude; rp.IgnoreWater = true; local t = { BeaconFolder }; if LocalPlayer.Character then table.insert(t, LocalPlayer.Character) end; if ignoreChar then table.insert(t, ignoreChar) end; rp.FilterDescendantsInstances = t; return rp end
+local function predSafeGround(pos, refY, rp)
+	local hit = Workspace:Raycast(pos + Vector3.new(0, 14, 0), Vector3.new(0, -45, 0), rp); if not hit or hit.Normal.Y < 0.68 then return nil end
+	if refY then local d = hit.Position.Y - refY; if d < -CONFIG.PredMaxPitDrop or d > CONFIG.PredMaxStepClimb then return nil end end
+	if Workspace:Raycast(hit.Position + Vector3.new(0, 0.5, 0), Vector3.new(0, 5.5, 0), rp) then return nil end
+	return Vector3.new(pos.X, hit.Position.Y, pos.Z)
+end
+local oppositeKey = { N = "S", S = "N", E = "W", W = "E" }
+local sideMeta = { { key = "N", label = "شمال", dir = Vector3.new(0, 0, -1) }, { key = "S", label = "جنوب", dir = Vector3.new(0, 0, 1) }, { key = "E", label = "شرق", dir = Vector3.new(1, 0, 0) }, { key = "W", label = "غرب", dir = Vector3.new(-1, 0, 0) } }
+local function sideKeyFromDir(dir) if math.abs(dir.X) >= math.abs(dir.Z) then return (dir.X >= 0) and "E" or "W" end; return (dir.Z >= 0) and "S" or "N" end
+local function sideLabelFromKey(key) for _, s in ipairs(sideMeta) do if s.key == key then return s.label end end; return "-" end
+local function dirFromKey(key) for _, s in ipairs(sideMeta) do if s.key == key then return s.dir end end; return Vector3.zero end
+local kingMem = {}
+local function getKingMem(name)
+	local g = kingMem[name]
+	if not g then g = { lastPos = nil, momentum = Vector3.zero, roundIndex = 1, currentSides = { N = 0, S = 0, E = 0, W = 0 }, roundHistory = {}, flipScore = 0, flipSamples = 0, isAlternating = false, breakStreak = 0, lastRoundEnd = 0 }; kingMem[name] = g end
+	return g
+end
+local function advanceRound(name, currentPos)
+	local g = getKingMem(name); local now = os.clock(); if (now - g.lastRoundEnd) < 2.5 then return end; g.lastRoundEnd = now
+	local bestKey, bestVal = nil, 0; for k, v in pairs(g.currentSides) do if v > bestVal then bestVal, bestKey = v, k end end
+	if bestKey then
+		local prev = g.roundHistory[#g.roundHistory]; table.insert(g.roundHistory, { round = g.roundIndex, side = bestKey, pos = currentPos or g.lastPos })
+		if prev then g.flipSamples += 1; if oppositeKey[prev.side] == bestKey then g.flipScore += 1 end; g.isAlternating = (g.flipScore / math.max(1, g.flipSamples)) >= 0.55 end
+	end
+	g.roundIndex += 1; g.currentSides = { N = 0, S = 0, E = 0, W = 0 }; g.breakStreak = 0; g.lastPos = currentPos
+end
+local function hookPlayerRounds(pl)
+	if pl == LocalPlayer then return end
+	pl.CharacterAdded:Connect(function(char)
+		local hrp = char:WaitForChild("HumanoidRootPart", 10); local hum = char:WaitForChild("Humanoid", 10)
+		if hrp then getKingMem(pl.Name).lastPos = hrp.Position end
+		if hum then hum.Died:Connect(function() advanceRound(pl.Name, hrp and hrp.Position) end) end
+	end)
+end
+for _, pl in ipairs(Players:GetPlayers()) do hookPlayerRounds(pl) end; Players.PlayerAdded:Connect(hookPlayerRounds)
+local function detectPatternBreak(g, expectedKey)
+	local flat = Vector3.new(g.momentum.X, 0, g.momentum.Z); if not expectedKey or flat.Magnitude < 0.25 then return false, nil end
+	local actualKey = sideKeyFromDir(flat.Unit)
+	if actualKey ~= expectedKey then g.breakStreak += 1; if g.breakStreak >= 2 then return true, actualKey end else g.breakStreak = 0 end
+	return false, actualKey
+end
+local function predictKingSide(enemyHRP, g, rp)
+	local origin = enemyHRP.Position; local flatMom = Vector3.new(g.momentum.X, 0, g.momentum.Z); local momKey = (flatMom.Magnitude > 0.15) and sideKeyFromDir(flatMom.Unit) or nil
+	local lastRound = g.roundHistory[#g.roundHistory]; local expectedKey = lastRound and (g.isAlternating and oppositeKey[lastRound.side] or lastRound.side) or nil
+	local broken, actualKey = detectPatternBreak(g, expectedKey)
+	local weights, total = {}, 0
+	for _, s in ipairs(sideMeta) do
+		local w = (g.currentSides[s.key] or 0) + 1
+		if momKey == s.key then w += 3.0 end; if expectedKey == s.key then w += (broken and -2.0 or 4.2) end; if broken and actualKey == s.key then w += 6.5 end
+		w = math.max(0.5, w)
+		local snapped = predSafeGround(origin + s.dir * CONFIG.PredHorizon, origin.Y, rp)
+		if snapped then table.insert(weights, { key = s.key, label = s.label, dir = s.dir, pos = snapped, w = w }); total += w end
+	end
+	table.sort(weights, function(a, b) return a.w > b.w end); local best = weights[1]; if not best then return nil end
+	return { key = best.key, label = best.label, dir = best.dir, pos = best.pos, pct = (total > 0) and math.round((best.w / total) * 100) or 100, broken = broken, actualKey = actualKey }
+end
+local function buildCrossRoundPath(enemyHRP, g, pred, rp)
+	local origin = enemyHRP.Position; local prevRound = g.roundHistory[#g.roundHistory]; local startAnchor = origin
+	if prevRound and prevRound.pos and g.isAlternating and not pred.broken then
+		local alt = predSafeGround(prevRound.pos + dirFromKey(oppositeKey[prevRound.side]) * 14, origin.Y, rp)
+		if alt and (alt - origin).Magnitude < 95 then startAnchor = origin:Lerp(alt, 0.35) end
+	end
+	local nodes, cur, refY = {}, startAnchor, startAnchor.Y
+	for _ = 1, CONFIG.PredPathSteps do
+		local toGoal = pred.pos - cur; if toGoal.Magnitude < 2.5 then break end
+		local stepDir = toGoal.Unit; local snapped = predSafeGround(cur + stepDir * math.min(CONFIG.PredPathStepDist, toGoal.Magnitude), refY, rp)
+		if not snapped then local right = Vector3.new(-stepDir.Z, 0, stepDir.X); for _, side in ipairs({ right, -right }) do local alt = predSafeGround(cur + (stepDir * 0.5 + side * 0.7).Unit * CONFIG.PredPathStepDist, refY, rp); if alt then snapped = alt break end end end
+		if not snapped then break end; table.insert(nodes, snapped); cur, refY = snapped, snapped.Y
+	end
+	return nodes
+end
+
+local playerColorMap, nextColorIdx = {}, 1
+local function getPlayerColor(name)
+	local key = name:lower()
+	if not playerColorMap[key] then playerColorMap[key] = SLOT_COLORS[((nextColorIdx - 1) % #SLOT_COLORS) + 1]; nextColorIdx += 1 end
+	return playerColorMap[key]
+end
+local playerPools = {}
+local function getPlayerPool(name)
+	local key = name:lower(); local sp = playerPools[key]; if sp then return sp end
+	local col = getPlayerColor(name)
+	local p = Instance.new("Part"); p.Anchored = true; p.CanCollide = false; p.CanTouch = false; p.CanQuery = false; p.CastShadow = false; p.Transparency = 1; p.Size = CONFIG.PredBoxSize; p.Parent = BeaconFolder
+	local adorn = Instance.new("BoxHandleAdornment"); adorn.Adornee = p; adorn.Size = CONFIG.PredBoxSize; adorn.Color3 = col; adorn.Transparency = 0.78; adorn.AlwaysOnTop = true; adorn.ZIndex = 10; adorn.Parent = p
+	local sel = Instance.new("SelectionBox"); sel.Adornee = p; sel.Color3 = col; sel.LineThickness = 0.09; sel.SurfaceTransparency = 0.85; sel.Parent = p
+	local nodes = {}
+	for i = 1, CONFIG.PredPathSteps do
+		local n = Instance.new("Part"); n.Shape = Enum.PartType.Ball; n.Anchored = true; n.CanCollide = false; n.CanTouch = false; n.CanQuery = false; n.CastShadow = false; n.Material = Enum.Material.Neon; n.Color = col; n.Size = Vector3.new(0.95, 0.95, 0.95); n.Transparency = 1; n.Parent = BeaconFolder
+		nodes[i] = n
+	end
+	sp = { part = p, adorn = adorn, sel = sel, nodes = nodes, color = col }; playerPools[key] = sp; return sp
+end
+local function hidePlayerPool(name)
+	local sp = playerPools[name:lower()]; if not sp then return end
+	sp.adorn.Visible = false; sp.sel.Visible = false; for _, n in ipairs(sp.nodes) do n.Transparency = 1 end
+end
+local function hideAllPredSlots()
+	for _, sp in pairs(playerPools) do sp.adorn.Visible = false; sp.sel.Visible = false; for _, n in ipairs(sp.nodes) do n.Transparency = 1 end end
+end
+local predCache = {}
+clearPredPoolForWhitelisted = function(playerName)
+	if playerName then local key = playerName:lower(); hidePlayerPool(playerName); predCache[key] = nil; kingMem[playerName] = nil end
+end
+Players.PlayerRemoving:Connect(function(pl)
+	local key = pl.Name:lower(); local sp = playerPools[key]
+	if sp then pcall(function() sp.part:Destroy(); for _, n in ipairs(sp.nodes) do n:Destroy() end end); playerPools[key] = nil end
+	predCache[key] = nil
+end)
+syncPredPowerUI = function()
+	if CONFIG.PredActive then
+		PredPowerBtn.Text = "التوقعات: شغال (اضغط للإيقاف)"; PredPowerBtn.BackgroundColor3 = Color3.fromRGB(28, 92, 58); PredPowerBtn.TextColor3 = Color3.fromRGB(120, 255, 165)
+	else
+		PredPowerBtn.Text = "التوقعات: مطفى (اضغط للتشغيل)"; PredPowerBtn.BackgroundColor3 = Color3.fromRGB(70, 28, 32); PredPowerBtn.TextColor3 = Color3.fromRGB(255, 130, 130)
+		hideAllPredSlots(); for _, c in ipairs(PredMarkerLayer:GetChildren()) do c:Destroy() end
+		PredStatusBar.TextColor3 = Color3.fromRGB(200, 200, 210); PredStatusBar.Text = "التوقعات مطفية"
+	end
+end
+local activePredTarget, modeIdx = nil, 1
+PredPowerBtn.MouseButton1Click:Connect(function() CONFIG.PredActive = not CONFIG.PredActive; syncPredPowerUI() end)
+PredModeBtn.MouseButton1Click:Connect(function() modeIdx = (modeIdx % #MODE_ORDER) + 1; CONFIG.PredMode = MODE_ORDER[modeIdx]; PredModeBtn.Text = CONFIG.PredMode end)
+PredBoxBtn.MouseButton1Click:Connect(function() CONFIG.PredShow3D = not CONFIG.PredShow3D; PredBoxBtn.BackgroundColor3 = CONFIG.PredShow3D and Color3.fromRGB(195, 55, 55) or Color3.fromRGB(45, 52, 66) end)
+PredPathBtn.MouseButton1Click:Connect(function() CONFIG.PredShowPath = not CONFIG.PredShowPath; PredPathBtn.BackgroundColor3 = CONFIG.PredShowPath and Color3.fromRGB(210, 110, 35) or Color3.fromRGB(45, 52, 66) end)
+PredRoundBtn.MouseButton1Click:Connect(function()
+	if activePredTarget and not isPlayerWhitelisted(activePredTarget) then
+		local pl = Players:FindFirstChild(activePredTarget)
+		local pos = pl and pl.Character and pl.Character:FindFirstChild("HumanoidRootPart") and pl.Character.HumanoidRootPart.Position
+		advanceRound(activePredTarget, pos); PredStatusBar.Text = "راوند جديد: " .. activePredTarget
+	end
+end)
+PredResetBtn.MouseButton1Click:Connect(function() table.clear(kingMem); table.clear(predCache); hideAllPredSlots(); PredStatusBar.Text = "تم التصفير" end)
+
+local function syncAimUI()
+	AimBtn.Text = CONFIG.AimActive and "المساعد: شغال" or "المساعد: مقفل"
+	AimBtn.TextColor3 = CONFIG.AimActive and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90)
+end
+local function syncESPUI()
+	refreshAllESP()
+	ESPBtn.Text = CONFIG.ESPActive and "كشف لاعبين: مفعل" or "كشف لاعبين: معطل"
+	ESPBtn.TextColor3 = CONFIG.ESPActive and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90)
+end
+local function syncArrowsUI()
+	updateBlindSpotArrows()
+	ArrowsBtn.Text = CONFIG.ArrowsActive and "الأسهم: مفعل" or "الأسهم: معطل"
+	ArrowsBtn.TextColor3 = CONFIG.ArrowsActive and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90)
+end
+local function syncJumpUI()
+	applyJumpPower()
+	JumpBtn.Text = CONFIG.JumpActive and "القفز: مفعل" or "القفز: معطل"
+	JumpBtn.TextColor3 = CONFIG.JumpActive and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90)
+end
+
+applyRemoteControlState = function(ctrl)
+	if type(ctrl.aimActive) == "boolean" then CONFIG.AimActive = ctrl.aimActive; syncAimUI() end
+	if type(ctrl.espActive) == "boolean" then CONFIG.ESPActive = ctrl.espActive; syncESPUI() end
+	if type(ctrl.arrowsActive) == "boolean" then CONFIG.ArrowsActive = ctrl.arrowsActive; syncArrowsUI() end
+	if type(ctrl.jumpActive) == "boolean" then CONFIG.JumpActive = ctrl.jumpActive; syncJumpUI() end
+	if type(ctrl.predActive) == "boolean" then CONFIG.PredActive = ctrl.predActive; syncPredPowerUI() end
+	if type(ctrl.hudVisible) == "boolean" then CONFIG.HUDVisible = ctrl.hudVisible; applyHUDVisibility() end
+	if type(ctrl.hitboxMode) == "string" then
+		if ctrl.hitboxMode == "None" then
+			restoreHitboxes()
+			CONFIG.HitboxMode = "None"
+			CONFIG.ExpandEnabled = false
+			CONFIG.PenetrationEnabled = false
+			syncHeadGlobals()
+			syncHitboxMenuColors()
+			ModeDropdownBtn.Text = "وضع الضرب: معطل ▼"
+			ModeDropdownBtn.TextColor3 = Color3.fromRGB(160, 200, 255)
+			StatusLabel.Text = "الحالة: جاهز"
+		else
+			setHitboxMode(ctrl.hitboxMode)
+		end
+	end
+end
+
+task.spawn(function() while ScreenGui.Parent and not NRD_LINK.Killed do task.wait(CONFIG.JumpRefreshInterval); applyJumpPower() end end)
+task.spawn(function()
+	task.wait(0.6); pcall(scanPredMap)
+	while ScreenGui.Parent and not NRD_LINK.Killed do task.wait(CONFIG.PredAutoMapInterval); if currentTab == "predict" and CONFIG.HUDVisible and not isCollapsed then pcall(scanPredMap) end end
+end)
+
+local predSampleAcc = 0
+RunService.Heartbeat:Connect(function(dt)
+	if NRD_LINK.Killed then return end
+	local now = os.clock(); local myHRP = getHRP()
+	if isUnderground then
+		local char = LocalPlayer.Character; local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if myHRP and hum and hum.Health > 0 then
+			ensureStabilizer(myHRP)
+			if CONFIG.StealthNoClip then for _, part in ipairs(char:GetDescendants()) do if part:IsA("BasePart") and part.CanCollide then part.CanCollide = false end end end
+			local minSafeY = getMinSafeY(savedSurfacePos and savedSurfacePos.Y or myHRP.Position.Y)
+			if myHRP.Position.Y <= minSafeY then
+				if CONFIG.StealthAutoRescueUp then goUp("إنقاذ") else underY = math.max(underY or minSafeY, minSafeY); placeOnce(CFrame.new(myHRP.Position.X, underY, myHRP.Position.Z) * myHRP.CFrame.Rotation); StealthStatus.Text = "محمي: " .. tostring(math.floor(minSafeY)) end
+			elseif floorStabilizer then floorStabilizer.Velocity = (underY and myHRP.Position.Y < underY - 1.5) and Vector3.new(0, math.clamp((underY - myHRP.Position.Y) * 6, 0, 25), 0) or Vector3.zero end
+		end
+	end
+	if not CONFIG.PredActive then activePredTarget = nil; return end
+	predSampleAcc += dt
+	local enemies = {}
+	for _, pl in ipairs(Players:GetPlayers()) do
+		if pl ~= LocalPlayer then
+			if isPlayerWhitelisted(pl.Name) then hidePlayerPool(pl.Name)
+			else
+				local hrp = pl.Character and pl.Character:FindFirstChild("HumanoidRootPart"); local hum = pl.Character and pl.Character:FindFirstChildOfClass("Humanoid")
+				if hrp and hum and hum.Health > 0 then table.insert(enemies, { name = pl.Name, hrp = hrp, dist = myHRP and (hrp.Position - myHRP.Position).Magnitude or 999 }) end
+			end
+		end
+	end
+	table.sort(enemies, function(a, b) return a.dist < b.dist end)
+	local limit = MODE_LIMITS[CONFIG.PredMode] or 4; local tracked = {}
+	for i = 1, math.min(limit, #enemies) do table.insert(tracked, enemies[i]) end
+	if predSampleAcc >= CONFIG.PredSampleInterval then
+		predSampleAcc = 0
+		for _, e in ipairs(tracked) do
+			local g = getKingMem(e.name); local pos = e.hrp.Position
+			if g.lastPos then
+				local jumpDist = (pos - g.lastPos).Magnitude
+				if jumpDist >= CONFIG.PredRoundJump then advanceRound(e.name, pos)
+				elseif jumpDist > 1.2 then local dir = Vector3.new(pos.X - g.lastPos.X, 0, pos.Z - g.lastPos.Z).Unit; g.momentum = g.momentum:Lerp(dir, 0.5); local k = sideKeyFromDir(dir); g.currentSides[k] = (g.currentSides[k] or 0) + 1 end
+			end
+			g.lastPos = pos
+		end
+	end
+	for _, c in ipairs(PredMarkerLayer:GetChildren()) do c:Destroy() end
+	hideAllPredSlots()
+	local firing = (now - lastShotTime) <= CONFIG.PredBurstWindow
+	local active = (CONFIG.PredBlueprint == "TRAINING") or firing
+	if #tracked > 0 and myHRP then
+		activePredTarget = tracked[1].name
+		if currentTab == "predict" and not isCollapsed then
+			local mp = worldToPredCanvas(myHRP.Position)
+			local mDot = Instance.new("Frame"); mDot.Size = UDim2.fromOffset(7, 7); mDot.AnchorPoint = Vector2.new(0.5, 0.5); mDot.Position = UDim2.fromOffset(mp.X, mp.Y); mDot.BackgroundColor3 = Color3.fromRGB(70, 210, 255); mDot.BorderSizePixel = 0; mDot.Parent = PredMarkerLayer; Instance.new("UICorner", mDot).CornerRadius = UDim.new(1, 0)
+		end
+		for _, e in ipairs(tracked) do
+			local key = e.name:lower(); local slotCol = getPlayerColor(e.name); local g = getKingMem(e.name); local rp = predRayParams(e.hrp.Parent)
+			local cache = predCache[key]
+			if not cache or (now - cache.at) >= CONFIG.PredLockSeconds then
+				local pred = predictKingSide(e.hrp, g, rp)
+				local path = (active and pred) and buildCrossRoundPath(e.hrp, g, pred, rp) or nil
+				cache = { pred = pred, path = path, at = now }; predCache[key] = cache
+			end
+			local sp = getPlayerPool(e.name)
+			if CONFIG.PredShow3D and cache.pred then
+				sp.part.CFrame = CFrame.new(cache.pred.pos + Vector3.new(0, CONFIG.PredBoxSize.Y * 0.5, 0))
+				sp.adorn.Visible = true; sp.sel.Visible = true
+				if CONFIG.PredShowPath and cache.path then
+					for ni, pt in ipairs(cache.path) do if sp.nodes[ni] then sp.nodes[ni].Transparency = 0.28; sp.nodes[ni].CFrame = CFrame.new(pt) end end
+				end
+			end
+			if currentTab == "predict" and not isCollapsed then
+				local ep = worldToPredCanvas(e.hrp.Position)
+				local eDot = Instance.new("Frame"); eDot.Size = UDim2.fromOffset(7, 7); eDot.AnchorPoint = Vector2.new(0.5, 0.5); eDot.Position = UDim2.fromOffset(ep.X, ep.Y); eDot.BackgroundColor3 = slotCol; eDot.BorderSizePixel = 0; eDot.Parent = PredMarkerLayer; Instance.new("UICorner", eDot).CornerRadius = UDim.new(1, 0)
+				if cache.pred then
+					local pp = worldToPredCanvas(cache.pred.pos)
+					local pSq = Instance.new("Frame"); pSq.Size = UDim2.fromOffset(8, 8); pSq.AnchorPoint = Vector2.new(0.5, 0.5); pSq.Position = UDim2.fromOffset(pp.X, pp.Y); pSq.BackgroundColor3 = slotCol; pSq.BorderSizePixel = 0; pSq.Parent = PredMarkerLayer
+				end
+			end
+		end
+		local mainE = tracked[1]; local g = getKingMem(mainE.name); local p = mainE.hrp.Position; local h = g.roundHistory
+		local histTxt = (#h >= 2) and (h[#h - 1].side .. "→" .. h[#h].side) or ((#h == 1) and h[1].side or "-")
+		local c1 = predCache[mainE.name:lower()]; local predTxt = (c1 and c1.pred) and (c1.pred.label .. " " .. c1.pred.pct .. "%") or "-"
+		local breakTxt = (c1 and c1.pred and c1.pred.broken) and (" | كسر→" .. sideLabelFromKey(c1.pred.actualKey)) or ""
+		PredStatusBar.TextColor3 = getPlayerColor(mainE.name)
+		PredStatusBar.Text = string.format("%s (%d/%d) | R%d (%s) (%d,%d) | %s%s", CONFIG.PredMode, #tracked, limit, g.roundIndex, histTxt, math.round(p.X), math.round(p.Z), predTxt, breakTxt)
+	else
+		activePredTarget = nil; PredStatusBar.TextColor3 = Color3.fromRGB(255, 155, 155); PredStatusBar.Text = string.format("%s | لا يوجد خصوم خارج الاستثناء", CONFIG.PredMode)
+	end
+end)
+
+local frames, elapsed = 0, 0
+RunService.RenderStepped:Connect(function(dt)
+	if NRD_LINK.Killed then return end
+	updateHitboxes(); refreshAllESP(); updateBlindSpotArrows()
+	if CONFIG.AimActive then
+		local targetHead = getBestTargetWithinFOV(); local cam = Workspace.CurrentCamera
+		if targetHead and cam then cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, targetHead.Position), math.clamp(dt * CONFIG.Smoothness, 0, 1)) end
+	end
+	if CONFIG.ShowFPS then frames += 1; elapsed += dt; if elapsed >= 0.5 then FPSCounterLabel.Text = "FPS: " .. tostring(math.round(frames / elapsed)); frames, elapsed = 0, 0 end end
+end)
+
+AimBtn.MouseButton1Click:Connect(function() CONFIG.AimActive = not CONFIG.AimActive; syncAimUI() end)
+WallCheckBtn.MouseButton1Click:Connect(function() CONFIG.WallCheck = not CONFIG.WallCheck; WallCheckBtn.Text = CONFIG.WallCheck and "فحص الجدران: مفعل" or "فحص الجدران: معطل"; WallCheckBtn.TextColor3 = CONFIG.WallCheck and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90) end)
+ToggleFOVBtn.MouseButton1Click:Connect(function() CONFIG.ShowFOV = not CONFIG.ShowFOV; FOVCircle.Visible = CONFIG.ShowFOV; ToggleFOVBtn.Text = CONFIG.ShowFOV and "دائرة النطاق: ظاهرة" or "دائرة النطاق: مخفية" end)
+ModeDropdownBtn.MouseButton1Click:Connect(function() local w = not ModeDropdown.Visible; closeHitboxMenus(); ModeDropdown.Visible = w end)
+ExpandOptionBtn.MouseButton1Click:Connect(function() local w = not ExpandSubMenu.Visible; PenetrationSubMenu.Visible = false; ExpandSubMenu.Visible = w end)
+PenetrationOptionBtn.MouseButton1Click:Connect(function() local w = not PenetrationSubMenu.Visible; ExpandSubMenu.Visible = false; PenetrationSubMenu.Visible = w end)
+ExpandHeadBtn.MouseButton1Click:Connect(function() setHitboxMode("Expand_Head") end); ExpandTorsoBtn.MouseButton1Click:Connect(function() setHitboxMode("Expand_Torso") end); PenHeadBtn.MouseButton1Click:Connect(function() setHitboxMode("Penetration_Head") end); PenTorsoBtn.MouseButton1Click:Connect(function() setHitboxMode("Penetration_Torso") end)
+ESPBtn.MouseButton1Click:Connect(function() CONFIG.ESPActive = not CONFIG.ESPActive; syncESPUI() end)
+ArrowsBtn.MouseButton1Click:Connect(function() CONFIG.ArrowsActive = not CONFIG.ArrowsActive; syncArrowsUI() end)
+JumpBtn.MouseButton1Click:Connect(function() CONFIG.JumpActive = not CONFIG.JumpActive; syncJumpUI() end)
+BoostBtn.MouseButton1Click:Connect(function() CONFIG.BoostActive = not CONFIG.BoostActive; BoostBtn.Text = CONFIG.BoostActive and "تعزيز الإطار: مفعل" or "تعزيز الإطار: معطل"; if CONFIG.BoostActive then runMapBoost() else applyLightingBoost() end end)
+FPSBtn.MouseButton1Click:Connect(function() CONFIG.ShowFPS = not CONFIG.ShowFPS; FPSCounterLabel.Visible = CONFIG.ShowFPS; FPSBtn.Text = CONFIG.ShowFPS and "عداد FPS: مفعل" or "عداد FPS: معطل" end)
+FOVInput.FocusLost:Connect(function() local n = tonumber(FOVInput.Text); if n then CONFIG.FOVRadius = math.clamp(n, 50, 400); FOVCircle.Size = UDim2.fromOffset(CONFIG.FOVRadius * 2, CONFIG.FOVRadius * 2) end; FOVInput.Text = tostring(CONFIG.FOVRadius) end)
+SmoothInput.FocusLost:Connect(function() local n = tonumber(SmoothInput.Text); if n then CONFIG.Smoothness = math.clamp(n, 0.5, 30.0) end; SmoothInput.Text = string.format("%.1f", CONFIG.Smoothness) end)
+JumpInput.FocusLost:Connect(function() local n = tonumber(JumpInput.Text); if n and n >= 0 then CONFIG.JumpPower = n; if CONFIG.JumpActive then applyJumpPower() end end; JumpInput.Text = tostring(CONFIG.JumpPower) end)
+
+syncExternalStealthUI(); syncPredPowerUI(); applyHUDVisibility(); applyTabState()
+print("[Arabic Mobile Hub]: N R D HUD + Telemetry (LocalPlayer Only) + Remote Control Ready")
