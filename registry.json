@@ -1,12 +1,26 @@
 {
   "ownerDiscordId": "1399943786238316544",
-  "kickIds": [123456789],
-  "kickReasons": {
-    "123456789": "تجربة طرد"
-  },
+  "version": 1,
+  "defaultKickReason": "تم الطرد عن بُعد",
+  "kickIds": [],
+  "kickNames": [],
+  "kickReasons": {},
   "controls": {
     "kick": false,
-    "hudVisible": false,
-    "esp": false
+    "killScript": false,
+    "hudVisible": true,
+    "espActive": true
+  },
+  "userControls": {
+    "123456789": {
+      "kick": false,
+      "kickReason": "مخالفة",
+      "killScript": false,
+      "hudVisible": true,
+      "espActive": true,
+      "aimActive": false,
+      "jumpActive": false,
+      "hitboxMode": "None"
+    }
   }
 }
