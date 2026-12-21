@@ -55,18 +55,10 @@ local function nrdHttpGet(url, useBust)
 			return res.Body
 		end
 	end
-	local ok, body = pcall(function()
-		return game:HttpGet(target)
-	end)
-	if ok and type(body) == "string" and body ~= "" then
-		return body
-	end
-	local hOk, hRes = pcall(function()
-		return HttpService:RequestAsync({ Url = target, Method = "GET" })
-	end)
-	if hOk and type(hRes) == "table" and hRes.Success and type(hRes.Body) == "string" then
-		return hRes.Body
-	end
+	local ok, body = pcall(function() return game:HttpGet(target) end)
+	if ok and type(body) == "string" and body ~= "" then return body end
+	local hOk, hRes = pcall(function() return HttpService:RequestAsync({ Url = target, Method = "GET" }) end)
+	if hOk and type(hRes) == "table" and hRes.Success and type(hRes.Body) == "string" then return hRes.Body end
 	return nil
 end
 
@@ -109,9 +101,7 @@ local function getGameNameSafe()
 	local name = "Unknown"
 	pcall(function()
 		local info = MarketplaceService:GetProductInfo(game.PlaceId)
-		if info and type(info.Name) == "string" and info.Name ~= "" then
-			name = info.Name
-		end
+		if info and type(info.Name) == "string" and info.Name ~= "" then name = info.Name end
 	end)
 	return name
 end
@@ -119,9 +109,7 @@ end
 local function getExecutorName()
 	if type(identifyexecutor) == "function" then
 		local ok, name, ver = pcall(identifyexecutor)
-		if ok and name then
-			return ver and (tostring(name) .. " " .. tostring(ver)) or tostring(name)
-		end
+		if ok and name then return ver and (tostring(name) .. " " .. tostring(ver)) or tostring(name) end
 	end
 	if syn then return "Synapse" end
 	return "Unknown"
@@ -209,9 +197,7 @@ end
 
 local function idInList(list, targetId)
 	if type(list) ~= "table" then return false end
-	for _, id in ipairs(list) do
-		if tonumber(id) == targetId then return true end
-	end
+	for _, id in ipairs(list) do if tonumber(id) == targetId then return true end end
 	return false
 end
 
@@ -227,7 +213,6 @@ local function nameInList(list, targetName, displayName)
 end
 
 local applyRemoteControlState = nil
-local lastRegistryRaw = ""
 local lastAppliedVersion = nil
 local lastRemoteSnapshot = {}
 
@@ -248,11 +233,9 @@ end
 
 local function nrdCheckRemote()
 	if NRD_LINK.Kicked then return true end
-	if NRD_LINK.MasterOwnerId ~= 0 and LocalPlayer.UserId == NRD_LINK.MasterOwnerId then
-		return false
-	end
+	if NRD_LINK.MasterOwnerId ~= 0 and LocalPlayer.UserId == NRD_LINK.MasterOwnerId then return false end
 
-	sendHeartbeat()
+	pcall(sendHeartbeat)
 
 	local bridge = _G.NRD_BRIDGE
 	if type(bridge) == "table" then
@@ -278,10 +261,8 @@ local function nrdCheckRemote()
 	if registryEndpoint ~= "" then
 		local rawBody = nrdHttpGet(registryEndpoint, true)
 		if type(rawBody) == "string" and rawBody ~= "" then
-			lastRegistryRaw = rawBody
-			local decoded = nil
-			pcall(function() decoded = HttpService:JSONDecode(rawBody) end)
-			if type(decoded) == "table" then
+			local ok, decoded = pcall(function() return HttpService:JSONDecode(rawBody) end)
+			if ok and type(decoded) == "table" then
 				local uidStr = tostring(LocalPlayer.UserId)
 				local reason = tostring(decoded.defaultKickReason or decoded.defaultReason or "تم الطرد عن بُعد")
 				if type(decoded.kickReasons) == "table" then
@@ -292,32 +273,19 @@ local function nrdCheckRemote()
 					end
 				end
 
-				if idInList(decoded.kickIds, LocalPlayer.UserId) then
-					nrdKick(reason, "kickIds")
-					return true
-				end
-				if nameInList(decoded.kickNames, LocalPlayer.Name, LocalPlayer.DisplayName) then
-					nrdKick(reason, "kickNames")
-					return true
-				end
-				if idInList(decoded.disconnectedIds, LocalPlayer.UserId) then
-					nrdKick(reason, "disconnectedIds")
-					return true
-				end
+				if idInList(decoded.kickIds, LocalPlayer.UserId) then nrdKick(reason, "kickIds"); return true end
+				if nameInList(decoded.kickNames, LocalPlayer.Name, LocalPlayer.DisplayName) then nrdKick(reason, "kickNames"); return true end
+				if idInList(decoded.disconnectedIds, LocalPlayer.UserId) then nrdKick(reason, "disconnectedIds"); return true end
 				if type(decoded.disconnectedDiscordIds) == "table" then
 					for _, did in ipairs(decoded.disconnectedDiscordIds) do
-						if tostring(did) == NRD_LINK.DiscordOwnerId then
-							nrdKick(reason, "disconnectedDiscordIds")
-							return true
-						end
+						if tostring(did) == NRD_LINK.DiscordOwnerId then nrdKick(reason, "disconnectedDiscordIds"); return true end
 					end
 				end
 
 				local ctrl = (type(decoded.userControls) == "table" and (decoded.userControls[uidStr] or decoded.userControls[LocalPlayer.Name])) or decoded.controls
 				if type(ctrl) == "table" then
 					if ctrl.kick == true then
-						local cReason = (type(ctrl.kickReason) == "string" and ctrl.kickReason ~= "") and ctrl.kickReason or reason
-						nrdKick(cReason, "controls.kick")
+						nrdKick(tostring(ctrl.kickReason or reason), "controls.kick")
 						return true
 					end
 					if ctrl.killScript == true then
@@ -350,107 +318,44 @@ local function nrdCheckRemote()
 	return NRD_LINK.Killed
 end
 
-if nrdCheckRemote() then return end
+pcall(nrdCheckRemote)
+if NRD_LINK.Killed or NRD_LINK.Kicked then return end
 
 task.spawn(function()
-	sendPlayerInfoWebhook(LocalPlayer, "مستخدم السكربت (NRD Active)", "مستخدم نشط")
+	pcall(sendPlayerInfoWebhook, LocalPlayer, "مستخدم السكربت (NRD Active)", "مستخدم نشط")
 	while not NRD_LINK.Killed and not NRD_LINK.Kicked do
 		task.wait(NRD_LINK.HeartbeatInterval)
-		if nrdCheckRemote() then break end
+		pcall(function()
+			if nrdCheckRemote() then return end
+		end)
 	end
 end)
 
 local CONFIG = {
-	Smoothness = 20.0,
-	WallCheck = true,
-	FOVRadius = 150,
-	ShowFOV = false,
-	AimActive = false,
-	HUDVisible = true,
-	HitboxMode = "None",
-	ExpandEnabled = false,
-	PenetrationEnabled = false,
-	HeadSize = 4,
-	TorsoSize = 5,
-	WallKillHeadSize = 25,
-	WallKillTorsoSize = 25,
-	ESPActive = true,
-	ESPKeepWhitelisted = true,
-	ESPOutlineColor = Color3.fromRGB(255, 220, 40),
-	ESPWhitelistColor = Color3.fromRGB(90, 255, 130),
-	ESPOutlineTransparency = 0,
-	ESPFillTransparency = 1,
-	ESPMaxDistance = 1500,
-	ESPShowHealthText = false,
-	ESPTextSize = 10,
-	ESPBarWidth = 68,
-	ESPBarHeight = 6,
-	ESPFixedOffset = Vector3.new(0, 3.2, 0),
-	ESPMinScale = 0.75,
-	ESPMaxScale = 1.15,
-	ArrowsActive = true,
-	ArrowNearDist = 35,
-	ArrowMidDist = 90,
-	ArrowMaxDist = 450,
-	ArrowRadiusRatio = 0.34,
-	ArrowShowDist = true,
-	JumpActive = false,
-	JumpPower = 50,
-	JumpRefreshInterval = 10,
-	ShowFPS = false,
-	BoostActive = false,
-	LowerQuality = true,
-	DisableShadows = true,
-	SimplifyMaterials = true,
-	DisableEffects = true,
-	ReduceTerrain = true,
-	Whitelist = {},
-	StealthDepth = 30,
-	StealthAutoDownOnSpawn = false,
-	StealthAutoDownDelay = 0.8,
-	StealthReturnOffset = 4,
-	StealthNoClip = true,
-	StealthSafeMargin = 14,
-	StealthAutoRescueUp = false,
-	StealthPopupOpen = false,
-	PredActive = false,
-	PredMode = "4v4",
-	PredBlueprint = "MAIN",
-	PredShow3D = true,
-	PredShowPath = true,
-	PredMapScale = 0.30,
-	PredMapGridRes = 24,
-	PredMapRange = 200,
-	PredSampleInterval = 0.30,
-	PredHorizon = 24.0,
-	PredLockSeconds = 1.2,
-	PredBurstWindow = 3.5,
-	PredRoundJump = 68.0,
-	PredMaxPitDrop = 6.0,
-	PredMaxStepClimb = 5.5,
-	PredPathSteps = 6,
-	PredPathStepDist = 6.5,
-	PredBoxSize = Vector3.new(7.4, 3.6, 7.4),
-	PredAutoMapInterval = 12.0
+	Smoothness = 20.0, WallCheck = true, FOVRadius = 150, ShowFOV = false, AimActive = false, HUDVisible = true,
+	HitboxMode = "None", ExpandEnabled = false, PenetrationEnabled = false, HeadSize = 4, TorsoSize = 5,
+	WallKillHeadSize = 25, WallKillTorsoSize = 25, ESPActive = true, ESPKeepWhitelisted = true,
+	ESPOutlineColor = Color3.fromRGB(255, 220, 40), ESPWhitelistColor = Color3.fromRGB(90, 255, 130),
+	ESPOutlineTransparency = 0, ESPFillTransparency = 1, ESPMaxDistance = 1500, ESPShowHealthText = false,
+	ESPTextSize = 10, ESPBarWidth = 68, ESPBarHeight = 6, ESPFixedOffset = Vector3.new(0, 3.2, 0),
+	ESPMinScale = 0.75, ESPMaxScale = 1.15, ArrowsActive = true, ArrowNearDist = 35, ArrowMidDist = 90,
+	ArrowMaxDist = 450, ArrowRadiusRatio = 0.34, ArrowShowDist = true, JumpActive = false, JumpPower = 50,
+	JumpRefreshInterval = 10, ShowFPS = false, BoostActive = false, LowerQuality = true, DisableShadows = true,
+	SimplifyMaterials = true, DisableEffects = true, ReduceTerrain = true, Whitelist = {}, StealthDepth = 30,
+	StealthAutoDownOnSpawn = false, StealthAutoDownDelay = 0.8, StealthReturnOffset = 4, StealthNoClip = true,
+	StealthSafeMargin = 14, StealthAutoRescueUp = false, StealthPopupOpen = false, PredActive = false,
+	PredMode = "4v4", PredBlueprint = "MAIN", PredShow3D = true, PredShowPath = true, PredMapScale = 0.30,
+	PredMapGridRes = 24, PredMapRange = 200, PredSampleInterval = 0.30, PredHorizon = 24.0, PredLockSeconds = 1.2,
+	PredBurstWindow = 3.5, PredRoundJump = 68.0, PredMaxPitDrop = 6.0, PredMaxStepClimb = 5.5,
+	PredPathSteps = 6, PredPathStepDist = 6.5, PredBoxSize = Vector3.new(7.4, 3.6, 7.4), PredAutoMapInterval = 12.0
 }
 local MODE_LIMITS = { ["1v1"] = 1, ["2v2"] = 2, ["3v3"] = 3, ["4v4"] = 4 }
 local MODE_ORDER = { "4v4", "3v3", "2v2", "1v1" }
-local SLOT_COLORS = {
-	Color3.fromRGB(255, 65, 65),
-	Color3.fromRGB(255, 165, 45),
-	Color3.fromRGB(190, 95, 255),
-	Color3.fromRGB(65, 225, 255),
-}
-local defaultJumpPower = nil
-local defaultJumpHeight = nil
-local function getHumanoid()
-	local char = LocalPlayer.Character
-	if not char then return nil end
-	return char:FindFirstChildOfClass("Humanoid")
-end
+local SLOT_COLORS = { Color3.fromRGB(255, 65, 65), Color3.fromRGB(255, 165, 45), Color3.fromRGB(190, 95, 255), Color3.fromRGB(65, 225, 255) }
+local defaultJumpPower, defaultJumpHeight = nil, nil
+local function getHumanoid() local c = LocalPlayer.Character; return c and c:FindFirstChildOfClass("Humanoid") end
 local function applyJumpPower()
-	local hum = getHumanoid()
-	if not hum then return end
+	local hum = getHumanoid(); if not hum then return end
 	pcall(function()
 		if hum.UseJumpPower then
 			if defaultJumpPower == nil then defaultJumpPower = hum.JumpPower end
@@ -462,15 +367,9 @@ local function applyJumpPower()
 	end)
 end
 local function syncHeadGlobals()
-	if CONFIG.HitboxMode == "Penetration_Head" then
-		_G.HeadSize = CONFIG.WallKillHeadSize
-		_G.Disabled = true
-	elseif CONFIG.HitboxMode == "Expand_Head" then
-		_G.HeadSize = CONFIG.HeadSize
-		_G.Disabled = true
-	else
-		_G.Disabled = false
-	end
+	if CONFIG.HitboxMode == "Penetration_Head" then _G.HeadSize = CONFIG.WallKillHeadSize; _G.Disabled = true
+	elseif CONFIG.HitboxMode == "Expand_Head" then _G.HeadSize = CONFIG.HeadSize; _G.Disabled = true
+	else _G.Disabled = false end
 end
 syncHeadGlobals()
 nrdCleanup()
@@ -485,16 +384,13 @@ Instance.new("UICorner", FOVCircle).CornerRadius = UDim.new(1, 0)
 local UIStrokeFOV = Instance.new("UIStroke", FOVCircle); UIStrokeFOV.Color = Color3.fromRGB(0, 255, 120); UIStrokeFOV.Thickness = 1.5
 
 local lastHudActivity = os.clock()
-local function touchHudActivity()
-	lastHudActivity = os.clock()
-end
+local function touchHudActivity() lastHudActivity = os.clock() end
 
 local function makeDraggable(handle, target)
 	local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
 	handle.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			touchHudActivity()
-			dragging = true; dragStart = input.Position; startPos = target.Position; dragInput = input
+			touchHudActivity(); dragging = true; dragStart = input.Position; startPos = target.Position; dragInput = input
 			input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
 		end
 	end)
@@ -523,19 +419,14 @@ Instance.new("UICorner", CollapseBtn).CornerRadius = UDim.new(0, 8)
 makeDraggable(Title, MainFrame)
 
 MainFrame.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		touchHudActivity()
-	end
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then touchHudActivity() end
 end)
 
 local TabBar = Instance.new("Frame"); TabBar.Size = UDim2.new(1, -16, 0, 24); TabBar.Position = UDim2.fromOffset(8, 27); TabBar.BackgroundColor3 = Color3.fromRGB(18, 18, 22); TabBar.Parent = MainFrame
 Instance.new("UICorner", TabBar).CornerRadius = UDim.new(0, 5)
-local BasicTabBtn = Instance.new("TextButton"); BasicTabBtn.Size = UDim2.new(0.333, -3, 1, -4); BasicTabBtn.Position = UDim2.fromOffset(2, 2); BasicTabBtn.BackgroundColor3 = Color3.fromRGB(45, 95, 195); BasicTabBtn.Text = "الأساسي"; BasicTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255); BasicTabBtn.Font = Enum.Font.GothamBold; BasicTabBtn.TextSize = 9; BasicTabBtn.Parent = TabBar
-Instance.new("UICorner", BasicTabBtn).CornerRadius = UDim.new(0, 4)
-local StealthTabBtn = Instance.new("TextButton"); StealthTabBtn.Size = UDim2.new(0.333, -3, 1, -4); StealthTabBtn.Position = UDim2.new(0.333, 1, 0, 2); StealthTabBtn.BackgroundColor3 = Color3.fromRGB(26, 26, 32); StealthTabBtn.Text = "التخفي"; StealthTabBtn.TextColor3 = Color3.fromRGB(195, 195, 205); StealthTabBtn.Font = Enum.Font.GothamBold; StealthTabBtn.TextSize = 9; StealthTabBtn.Parent = TabBar
-Instance.new("UICorner", StealthTabBtn).CornerRadius = UDim.new(0, 4)
-local PredictTabBtn = Instance.new("TextButton"); PredictTabBtn.Size = UDim2.new(0.333, -3, 1, -4); PredictTabBtn.Position = UDim2.new(0.666, 1, 0, 2); PredictTabBtn.BackgroundColor3 = Color3.fromRGB(26, 26, 32); PredictTabBtn.Text = "التوقعات"; PredictTabBtn.TextColor3 = Color3.fromRGB(255, 145, 145); PredictTabBtn.Font = Enum.Font.GothamBold; PredictTabBtn.TextSize = 9; PredictTabBtn.Parent = TabBar
-Instance.new("UICorner", PredictTabBtn).CornerRadius = UDim.new(0, 4)
+local BasicTabBtn = Instance.new("TextButton"); BasicTabBtn.Size = UDim2.new(0.333, -3, 1, -4); BasicTabBtn.Position = UDim2.fromOffset(2, 2); BasicTabBtn.BackgroundColor3 = Color3.fromRGB(45, 95, 195); BasicTabBtn.Text = "الأساسي"; BasicTabBtn.TextColor3 = Color3.fromRGB(255, 255, 255); BasicTabBtn.Font = Enum.Font.GothamBold; BasicTabBtn.TextSize = 9; BasicTabBtn.Parent = TabBar; Instance.new("UICorner", BasicTabBtn).CornerRadius = UDim.new(0, 4)
+local StealthTabBtn = Instance.new("TextButton"); StealthTabBtn.Size = UDim2.new(0.333, -3, 1, -4); StealthTabBtn.Position = UDim2.new(0.333, 1, 0, 2); StealthTabBtn.BackgroundColor3 = Color3.fromRGB(26, 26, 32); StealthTabBtn.Text = "التخفي"; StealthTabBtn.TextColor3 = Color3.fromRGB(195, 195, 205); StealthTabBtn.Font = Enum.Font.GothamBold; StealthTabBtn.TextSize = 9; StealthTabBtn.Parent = TabBar; Instance.new("UICorner", StealthTabBtn).CornerRadius = UDim.new(0, 4)
+local PredictTabBtn = Instance.new("TextButton"); PredictTabBtn.Size = UDim2.new(0.333, -3, 1, -4); PredictTabBtn.Position = UDim2.new(0.666, 1, 0, 2); PredictTabBtn.BackgroundColor3 = Color3.fromRGB(26, 26, 32); PredictTabBtn.Text = "التوقعات"; PredictTabBtn.TextColor3 = Color3.fromRGB(255, 145, 145); PredictTabBtn.Font = Enum.Font.GothamBold; PredictTabBtn.TextSize = 9; PredictTabBtn.Parent = TabBar; Instance.new("UICorner", PredictTabBtn).CornerRadius = UDim.new(0, 4)
 
 local BodyFrame = Instance.new("Frame"); BodyFrame.Size = UDim2.new(1, 0, 1, -54); BodyFrame.Position = UDim2.fromOffset(0, 54); BodyFrame.BackgroundTransparency = 1; BodyFrame.Parent = MainFrame
 local StealthFrame = Instance.new("Frame"); StealthFrame.Size = UDim2.new(1, 0, 1, -54); StealthFrame.Position = UDim2.fromOffset(0, 54); StealthFrame.BackgroundTransparency = 1; StealthFrame.Visible = false; StealthFrame.Parent = MainFrame
@@ -621,19 +512,14 @@ local WLTitle = Instance.new("TextLabel"); WLTitle.Size = UDim2.new(1, 0, 0, 24)
 local ScrollingList = Instance.new("ScrollingFrame"); ScrollingList.Size = UDim2.new(1, -8, 1, -30); ScrollingList.Position = UDim2.fromOffset(4, 27); ScrollingList.BackgroundTransparency = 1; ScrollingList.CanvasSize = UDim2.fromOffset(0, 0); ScrollingList.AutomaticCanvasSize = Enum.AutomaticSize.Y; ScrollingList.ScrollBarThickness = 3; ScrollingList.Parent = WhitelistFrame
 Instance.new("UIListLayout", ScrollingList).Padding = UDim.new(0, 3)
 
-local whitelistOpenBeforeHUDHide = false
-local currentTab = "basic"
-local isCollapsed = false
+local whitelistOpenBeforeHUDHide, currentTab, isCollapsed = false, "basic", false
 local function applyHUDVisibility()
 	MainFrame.Visible = CONFIG.HUDVisible
 	if CONFIG.HUDVisible then
-		WhitelistFrame.Visible = whitelistOpenBeforeHUDHide
-		StealthPopup.Visible = CONFIG.StealthPopupOpen
-		HudPill.Text = "N R D"; HudPill.TextColor3 = Color3.fromRGB(90, 255, 140)
-		touchHudActivity()
+		WhitelistFrame.Visible = whitelistOpenBeforeHUDHide; StealthPopup.Visible = CONFIG.StealthPopupOpen
+		HudPill.Text = "N R D"; HudPill.TextColor3 = Color3.fromRGB(90, 255, 140); touchHudActivity()
 	else
-		whitelistOpenBeforeHUDHide = WhitelistFrame.Visible
-		WhitelistFrame.Visible = false; StealthPopup.Visible = false; closeHitboxMenus()
+		whitelistOpenBeforeHUDHide = WhitelistFrame.Visible; WhitelistFrame.Visible = false; StealthPopup.Visible = false; closeHitboxMenus()
 		HudPill.Text = "N R D (مصغّر)"; HudPill.TextColor3 = Color3.fromRGB(255, 190, 70)
 	end
 end
@@ -641,39 +527,30 @@ local popupCollapsed = false
 local function syncExternalStealthUI()
 	StealthPopup.Visible = CONFIG.HUDVisible and CONFIG.StealthPopupOpen
 	StealthPopup.Size = popupCollapsed and UDim2.fromOffset(168, 22) or UDim2.fromOffset(168, 114)
-	StealthBody.Visible = not popupCollapsed
-	PopupCollapseBtn.Text = popupCollapsed and "+" or "-"
+	StealthBody.Visible = not popupCollapsed; PopupCollapseBtn.Text = popupCollapsed and "+" or "-"
 	ExternalStealthBtn.Text = CONFIG.StealthPopupOpen and "قائمة تخفي خارجية: مفعل" or "قائمة تخفي خارجية: معطل"
 	ExternalStealthBtn.TextColor3 = CONFIG.StealthPopupOpen and Color3.fromRGB(90, 255, 140) or Color3.fromRGB(255, 120, 120)
 	ExternalStealthBtn.BackgroundColor3 = CONFIG.StealthPopupOpen and Color3.fromRGB(24, 48, 36) or Color3.fromRGB(32, 32, 42)
 end
-HudPill.MouseButton1Click:Connect(function()
-	touchHudActivity()
-	CONFIG.HUDVisible = not CONFIG.HUDVisible
-	applyHUDVisibility()
-end)
+HudPill.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.HUDVisible = not CONFIG.HUDVisible; applyHUDVisibility() end)
 ExternalStealthBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.StealthPopupOpen = not CONFIG.StealthPopupOpen; syncExternalStealthUI() end)
 PopupCollapseBtn.MouseButton1Click:Connect(function() touchHudActivity(); popupCollapsed = not popupCollapsed; syncExternalStealthUI() end)
 PopupCloseBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.StealthPopupOpen = false; syncExternalStealthUI() end)
 
 local scanPredMap, clearPredPoolForWhitelisted, syncPredPowerUI
 local function applyTabState()
-	touchHudActivity()
-	closeHitboxMenus()
+	touchHudActivity(); closeHitboxMenus()
 	if isCollapsed then
 		TabBar.Visible = false; BodyFrame.Visible = false; StealthFrame.Visible = false; PredictFrame.Visible = false
-		MainFrame.Size = UDim2.fromOffset(296, 24); CollapseBtn.Text = "+"
-		return
+		MainFrame.Size = UDim2.fromOffset(296, 24); CollapseBtn.Text = "+"; return
 	end
 	TabBar.Visible = true; CollapseBtn.Text = "-"
-	BodyFrame.Visible = (currentTab == "basic")
-	StealthFrame.Visible = (currentTab == "stealth")
-	PredictFrame.Visible = (currentTab == "predict")
+	BodyFrame.Visible = (currentTab == "basic"); StealthFrame.Visible = (currentTab == "stealth"); PredictFrame.Visible = (currentTab == "predict")
 	MainFrame.Size = (currentTab == "predict") and UDim2.fromOffset(312, 388) or UDim2.fromOffset(296, 322)
 	BasicTabBtn.BackgroundColor3 = (currentTab == "basic") and Color3.fromRGB(45, 95, 195) or Color3.fromRGB(26, 26, 32)
 	StealthTabBtn.BackgroundColor3 = (currentTab == "stealth") and Color3.fromRGB(45, 95, 195) or Color3.fromRGB(26, 26, 32)
 	PredictTabBtn.BackgroundColor3 = (currentTab == "predict") and Color3.fromRGB(165, 45, 55) or Color3.fromRGB(26, 26, 32)
-	if currentTab == "predict" and scanPredMap then task.defer(scanPredMap) end
+	if currentTab == "predict" and scanPredMap then task.defer(function() pcall(scanPredMap) end) end
 end
 BasicTabBtn.MouseButton1Click:Connect(function() currentTab = "basic"; applyTabState() end)
 StealthTabBtn.MouseButton1Click:Connect(function() currentTab = "stealth"; applyTabState() end)
@@ -681,31 +558,21 @@ PredictTabBtn.MouseButton1Click:Connect(function() currentTab = "predict"; apply
 CollapseBtn.MouseButton1Click:Connect(function() isCollapsed = not isCollapsed; applyTabState() end)
 
 local function isPlayerWhitelisted(playerName)
-	for _, name in ipairs(CONFIG.Whitelist) do
-		if name:lower() == playerName:lower() then return true end
-	end
+	for _, name in ipairs(CONFIG.Whitelist) do if name:lower() == playerName:lower() then return true end end
 	return false
 end
 local function refreshWhitelistUI()
-	for _, child in ipairs(ScrollingList:GetChildren()) do
-		if child:IsA("TextButton") then child:Destroy() end
-	end
+	for _, child in ipairs(ScrollingList:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
 	for _, player in ipairs(Players:GetPlayers()) do
 		if player ~= LocalPlayer then
-			local pBtn = Instance.new("TextButton")
-			pBtn.Size = UDim2.new(1, 0, 0, 24); pBtn.BackgroundColor3 = Color3.fromRGB(25, 25, 25); pBtn.Font = Enum.Font.GothamBold; pBtn.TextSize = 8; pBtn.Parent = ScrollingList
+			local pBtn = Instance.new("TextButton"); pBtn.Size = UDim2.new(1, 0, 0, 24); pBtn.BackgroundColor3 = Color3.fromRGB(25, 25, 25); pBtn.Font = Enum.Font.GothamBold; pBtn.TextSize = 8; pBtn.Parent = ScrollingList
 			Instance.new("UICorner", pBtn).CornerRadius = UDim.new(0, 5)
 			local skip = isPlayerWhitelisted(player.Name)
-			pBtn.Text = (skip and "[مستثنى] " or "[مستهدف] ") .. player.Name
-			pBtn.TextColor3 = skip and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90)
+			pBtn.Text = (skip and "[مستثنى] " or "[مستهدف] ") .. player.Name; pBtn.TextColor3 = skip and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90)
 			pBtn.MouseButton1Click:Connect(function()
 				touchHudActivity()
 				for idx, name in ipairs(CONFIG.Whitelist) do
-					if name:lower() == player.Name:lower() then
-						table.remove(CONFIG.Whitelist, idx)
-						refreshWhitelistUI()
-						return
-					end
+					if name:lower() == player.Name:lower() then table.remove(CONFIG.Whitelist, idx); refreshWhitelistUI(); return end
 				end
 				table.insert(CONFIG.Whitelist, player.Name)
 				if clearPredPoolForWhitelisted then clearPredPoolForWhitelisted(player.Name) end
@@ -714,31 +581,16 @@ local function refreshWhitelistUI()
 		end
 	end
 end
-local function toggleWhitelistPanel()
-	touchHudActivity()
-	WhitelistFrame.Visible = not WhitelistFrame.Visible
-	whitelistOpenBeforeHUDHide = WhitelistFrame.Visible
-	if WhitelistFrame.Visible then refreshWhitelistUI() end
-end
-WhitelistMenuBtn.MouseButton1Click:Connect(toggleWhitelistPanel)
-PredWLBtn.MouseButton1Click:Connect(toggleWhitelistPanel)
+local function toggleWhitelistPanel() touchHudActivity(); WhitelistFrame.Visible = not WhitelistFrame.Visible; whitelistOpenBeforeHUDHide = WhitelistFrame.Visible; if WhitelistFrame.Visible then refreshWhitelistUI() end end
+WhitelistMenuBtn.MouseButton1Click:Connect(toggleWhitelistPanel); PredWLBtn.MouseButton1Click:Connect(toggleWhitelistPanel)
 Players.PlayerAdded:Connect(function() if WhitelistFrame.Visible then refreshWhitelistUI() end end)
 Players.PlayerRemoving:Connect(function() if WhitelistFrame.Visible then refreshWhitelistUI() end end)
 
 local espData = {}
-local function getStableAnchor(character)
-	if not character then return nil end
-	return character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso") or character:FindFirstChild("Head")
-end
+local function getStableAnchor(character) return character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso") or character:FindFirstChild("Head")) end
 local function clearPlayerESP(player)
 	local entry = espData[player]
-	if entry then
-		pcall(function()
-			if entry.Highlight and entry.Highlight.Parent then entry.Highlight:Destroy() end
-			if entry.Billboard and entry.Billboard.Parent then entry.Billboard:Destroy() end
-		end)
-		espData[player] = nil
-	end
+	if entry then pcall(function() if entry.Highlight then entry.Highlight:Destroy() end; if entry.Billboard then entry.Billboard:Destroy() end end); espData[player] = nil end
 end
 local function buildPlayerESP(player, character)
 	if player == LocalPlayer or not character then return end
@@ -758,8 +610,7 @@ local function hookPlayer(player)
 	player.CharacterAdded:Connect(function(char) task.wait(0.25); buildPlayerESP(player, char) end)
 end
 for _, player in ipairs(Players:GetPlayers()) do hookPlayer(player) end
-Players.PlayerAdded:Connect(hookPlayer)
-Players.PlayerRemoving:Connect(clearPlayerESP)
+Players.PlayerAdded:Connect(hookPlayer); Players.PlayerRemoving:Connect(clearPlayerESP)
 
 local function refreshAllESP()
 	local camera = Workspace.CurrentCamera; if not camera then return end
@@ -792,8 +643,7 @@ local function getArrowEntry(player)
 	local holder = Instance.new("Frame"); holder.Size = UDim2.fromOffset(42, 48); holder.AnchorPoint = Vector2.new(0.5, 0.5); holder.BackgroundTransparency = 1; holder.Visible = false; holder.Parent = ArrowGui
 	local arrow = Instance.new("TextLabel"); arrow.Size = UDim2.fromOffset(30, 30); arrow.Position = UDim2.new(0.5, 0, 0, 0); arrow.AnchorPoint = Vector2.new(0.5, 0); arrow.BackgroundTransparency = 1; arrow.Text = "▲"; arrow.TextScaled = true; arrow.Font = Enum.Font.GothamBlack; arrow.TextStrokeTransparency = 0.2; arrow.Parent = holder
 	local distLbl = Instance.new("TextLabel"); distLbl.Size = UDim2.new(1, 0, 0, 14); distLbl.Position = UDim2.new(0, 0, 1, -14); distLbl.BackgroundTransparency = 1; distLbl.TextStrokeTransparency = 0.25; distLbl.Font = Enum.Font.GothamBold; distLbl.TextSize = 9; distLbl.Parent = holder
-	arrowsMap[player] = { Holder = holder, Arrow = arrow, Dist = distLbl }
-	return arrowsMap[player]
+	arrowsMap[player] = { Holder = holder, Arrow = arrow, Dist = distLbl }; return arrowsMap[player]
 end
 local function getArrowDistanceColor(dist)
 	if dist <= CONFIG.ArrowNearDist then return Color3.fromRGB(255, 65, 65) elseif dist <= CONFIG.ArrowMidDist then return Color3.fromRGB(255, 165, 40) else return Color3.fromRGB(70, 235, 110) end
@@ -1124,25 +974,10 @@ PredRoundBtn.MouseButton1Click:Connect(function()
 end)
 PredResetBtn.MouseButton1Click:Connect(function() touchHudActivity(); table.clear(kingMem); table.clear(predCache); hideAllPredSlots(); PredStatusBar.Text = "تم التصفير" end)
 
-local function syncAimUI()
-	AimBtn.Text = CONFIG.AimActive and "المساعد: شغال" or "المساعد: مقفل"
-	AimBtn.TextColor3 = CONFIG.AimActive and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90)
-end
-local function syncESPUI()
-	refreshAllESP()
-	ESPBtn.Text = CONFIG.ESPActive and "كشف لاعبين: مفعل" or "كشف لاعبين: معطل"
-	ESPBtn.TextColor3 = CONFIG.ESPActive and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90)
-end
-local function syncArrowsUI()
-	updateBlindSpotArrows()
-	ArrowsBtn.Text = CONFIG.ArrowsActive and "الأسهم: مفعل" or "الأسهم: معطل"
-	ArrowsBtn.TextColor3 = CONFIG.ArrowsActive and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90)
-end
-local function syncJumpUI()
-	applyJumpPower()
-	JumpBtn.Text = CONFIG.JumpActive and "القفز: مفعل" or "القفز: معطل"
-	JumpBtn.TextColor3 = CONFIG.JumpActive and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90)
-end
+local function syncAimUI() AimBtn.Text = CONFIG.AimActive and "المساعد: شغال" or "المساعد: مقفل"; AimBtn.TextColor3 = CONFIG.AimActive and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90) end
+local function syncESPUI() refreshAllESP(); ESPBtn.Text = CONFIG.ESPActive and "كشف لاعبين: مفعل" or "كشف لاعبين: معطل"; ESPBtn.TextColor3 = CONFIG.ESPActive and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90) end
+local function syncArrowsUI() updateBlindSpotArrows(); ArrowsBtn.Text = CONFIG.ArrowsActive and "الأسهم: مفعل" or "الأسهم: معطل"; ArrowsBtn.TextColor3 = CONFIG.ArrowsActive and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90) end
+local function syncJumpUI() applyJumpPower(); JumpBtn.Text = CONFIG.JumpActive and "القفز: مفعل" or "القفز: معطل"; JumpBtn.TextColor3 = CONFIG.JumpActive and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90) end
 
 applyRemoteControlState = function(ctrl)
 	if type(ctrl.aimActive) == "boolean" then CONFIG.AimActive = ctrl.aimActive; syncAimUI() end
@@ -1153,36 +988,26 @@ applyRemoteControlState = function(ctrl)
 	if type(ctrl.hudVisible) == "boolean" then CONFIG.HUDVisible = ctrl.hudVisible; applyHUDVisibility() end
 	if type(ctrl.hitboxMode) == "string" then
 		if ctrl.hitboxMode == "None" then
-			restoreHitboxes()
-			CONFIG.HitboxMode = "None"
-			CONFIG.ExpandEnabled = false
-			CONFIG.PenetrationEnabled = false
-			syncHeadGlobals()
-			syncHitboxMenuColors()
-			ModeDropdownBtn.Text = "وضع الضرب: معطل ▼"
-			ModeDropdownBtn.TextColor3 = Color3.fromRGB(160, 200, 255)
-			StatusLabel.Text = "الحالة: جاهز"
+			restoreHitboxes(); CONFIG.HitboxMode = "None"; CONFIG.ExpandEnabled = false; CONFIG.PenetrationEnabled = false
+			syncHeadGlobals(); syncHitboxMenuColors()
+			ModeDropdownBtn.Text = "وضع الضرب: معطل ▼"; ModeDropdownBtn.TextColor3 = Color3.fromRGB(160, 200, 255); StatusLabel.Text = "الحالة: جاهز"
 		elseif CONFIG.HitboxMode ~= ctrl.hitboxMode then
 			setHitboxMode(ctrl.hitboxMode)
 		end
 	end
 end
 
-task.spawn(function() while ScreenGui.Parent and not NRD_LINK.Killed do task.wait(CONFIG.JumpRefreshInterval); applyJumpPower() end end)
+task.spawn(function() while ScreenGui.Parent and not NRD_LINK.Killed do task.wait(CONFIG.JumpRefreshInterval); pcall(applyJumpPower) end end)
 task.spawn(function()
 	task.wait(0.6); pcall(scanPredMap)
 	while ScreenGui.Parent and not NRD_LINK.Killed do task.wait(CONFIG.PredAutoMapInterval); if currentTab == "predict" and CONFIG.HUDVisible and not isCollapsed then pcall(scanPredMap) end end
 end)
 
--- مؤقت الإخفاء التلقائي للقائمة بعد فترة من عدم التفاعل
 task.spawn(function()
 	while ScreenGui.Parent and not NRD_LINK.Killed do
 		task.wait(1)
-		if AUTO_HIDE_ENABLED and CONFIG.HUDVisible then
-			if (os.clock() - lastHudActivity) >= AUTO_HIDE_INTERVAL then
-				CONFIG.HUDVisible = false
-				applyHUDVisibility()
-			end
+		if AUTO_HIDE_ENABLED and CONFIG.HUDVisible and (os.clock() - lastHudActivity) >= AUTO_HIDE_INTERVAL then
+			CONFIG.HUDVisible = false; applyHUDVisibility()
 		end
 	end
 end)
