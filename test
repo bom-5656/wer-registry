@@ -14,6 +14,9 @@ local DEFAULT_REGISTRY_URL = "https://raw.githubusercontent.com/bom-5656/wer-reg
 local WEBHOOK_URL = tostring(_G.NRD_WEBHOOK_URL or "https://discord.com/api/webhooks/1584257947767275671/ZixXPFDB29q9dbN95dg-hlyrKcb92C7BmA_zzI0b43B_oOYk1BDDSgEj-r4URvYL8zOG")
 local API_URL = tostring(_G.NRD_API_URL or ""):gsub("/+$", "")
 
+local AUTO_HIDE_ENABLED = (type(_G.NRD_AUTO_HIDE_ENABLED) == "boolean") and _G.NRD_AUTO_HIDE_ENABLED or true
+local AUTO_HIDE_INTERVAL = tonumber(_G.NRD_AUTO_HIDE_INTERVAL) or 15
+
 local NRD_LINK = {
 	DiscordOwnerId = tostring(_G.NRD_DISCORD_OWNER_ID or "1399943786238316544"),
 	MasterOwnerId = tonumber(_G.NRD_MASTER_OWNER_ID) or 0,
@@ -225,6 +228,8 @@ end
 
 local applyRemoteControlState = nil
 local lastRegistryRaw = ""
+local lastAppliedVersion = nil
+local lastRemoteSnapshot = {}
 
 local function sendHeartbeat()
 	if API_URL == "" then return end
@@ -321,7 +326,22 @@ local function nrdCheckRemote()
 						return true
 					end
 					if applyRemoteControlState then
-						pcall(applyRemoteControlState, ctrl)
+						local ver = tonumber(decoded.version)
+						local versionChanged = (ver == nil) or (lastAppliedVersion == nil) or (ver ~= lastAppliedVersion)
+						local changedKeys = {}
+						for k, v in pairs(ctrl) do
+							if lastRemoteSnapshot[k] ~= v then
+								changedKeys[k] = v
+								lastRemoteSnapshot[k] = v
+							end
+						end
+						if lastAppliedVersion == nil then
+							lastAppliedVersion = ver
+							pcall(applyRemoteControlState, ctrl)
+						elseif next(changedKeys) ~= nil and versionChanged then
+							lastAppliedVersion = ver
+							pcall(applyRemoteControlState, changedKeys)
+						end
 					end
 				end
 			end
@@ -464,10 +484,16 @@ local FOVCircle = Instance.new("Frame"); FOVCircle.Size = UDim2.fromOffset(CONFI
 Instance.new("UICorner", FOVCircle).CornerRadius = UDim.new(1, 0)
 local UIStrokeFOV = Instance.new("UIStroke", FOVCircle); UIStrokeFOV.Color = Color3.fromRGB(0, 255, 120); UIStrokeFOV.Thickness = 1.5
 
+local lastHudActivity = os.clock()
+local function touchHudActivity()
+	lastHudActivity = os.clock()
+end
+
 local function makeDraggable(handle, target)
 	local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
 	handle.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			touchHudActivity()
 			dragging = true; dragStart = input.Position; startPos = target.Position; dragInput = input
 			input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
 		end
@@ -495,6 +521,12 @@ Instance.new("UICorner", Title).CornerRadius = UDim.new(0, 8)
 local CollapseBtn = Instance.new("TextButton"); CollapseBtn.Size = UDim2.fromOffset(32, 24); CollapseBtn.Position = UDim2.new(1, -32, 0, 0); CollapseBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30); CollapseBtn.Text = "-"; CollapseBtn.TextColor3 = Color3.fromRGB(255, 255, 255); CollapseBtn.Font = Enum.Font.GothamBold; CollapseBtn.TextSize = 12; CollapseBtn.Parent = MainFrame
 Instance.new("UICorner", CollapseBtn).CornerRadius = UDim.new(0, 8)
 makeDraggable(Title, MainFrame)
+
+MainFrame.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		touchHudActivity()
+	end
+end)
 
 local TabBar = Instance.new("Frame"); TabBar.Size = UDim2.new(1, -16, 0, 24); TabBar.Position = UDim2.fromOffset(8, 27); TabBar.BackgroundColor3 = Color3.fromRGB(18, 18, 22); TabBar.Parent = MainFrame
 Instance.new("UICorner", TabBar).CornerRadius = UDim.new(0, 5)
@@ -539,7 +571,7 @@ local ExpandHeadBtn = Instance.new("TextButton"); ExpandHeadBtn.Size = UDim2.new
 local ExpandTorsoBtn = Instance.new("TextButton"); ExpandTorsoBtn.Size = UDim2.new(1, -6, 0, 24); ExpandTorsoBtn.Position = UDim2.fromOffset(3, 29); ExpandTorsoBtn.BackgroundColor3 = Color3.fromRGB(28, 34, 30); ExpandTorsoBtn.Text = "جسم"; ExpandTorsoBtn.TextColor3 = Color3.fromRGB(255, 255, 255); ExpandTorsoBtn.Font = Enum.Font.GothamBold; ExpandTorsoBtn.TextSize = 9; ExpandTorsoBtn.ZIndex = 31; ExpandTorsoBtn.Parent = ExpandSubMenu; Instance.new("UICorner", ExpandTorsoBtn).CornerRadius = UDim.new(0, 4)
 local PenetrationSubMenu = Instance.new("Frame"); PenetrationSubMenu.Size = UDim2.fromOffset(92, 56); PenetrationSubMenu.Position = UDim2.fromOffset(52, 87); PenetrationSubMenu.BackgroundColor3 = Color3.fromRGB(24, 19, 14); PenetrationSubMenu.Visible = false; PenetrationSubMenu.ZIndex = 30; PenetrationSubMenu.Parent = BodyFrame; Instance.new("UICorner", PenetrationSubMenu).CornerRadius = UDim.new(0, 6); Instance.new("UIStroke", PenetrationSubMenu).Color = Color3.fromRGB(240, 165, 55)
 local PenHeadBtn = Instance.new("TextButton"); PenHeadBtn.Size = UDim2.new(1, -6, 0, 24); PenHeadBtn.Position = UDim2.fromOffset(3, 3); PenHeadBtn.BackgroundColor3 = Color3.fromRGB(36, 30, 24); PenHeadBtn.Text = "رأس"; PenHeadBtn.TextColor3 = Color3.fromRGB(255, 255, 255); PenHeadBtn.Font = Enum.Font.GothamBold; PenHeadBtn.TextSize = 9; PenHeadBtn.ZIndex = 31; PenHeadBtn.Parent = PenetrationSubMenu; Instance.new("UICorner", PenHeadBtn).CornerRadius = UDim.new(0, 4)
-local PenTorsoBtn = Instance.new("TextButton"); PenTorsoBtn.Size = UDim2.new(1, -6, 0, 24); PenTorsoBtn.Position = UDim2.fromOffset(3, 29); PenTorsoBtn.BackgroundColor3 = Color3.fromRGB(36, 30, 24); PenTorsoBtn.Text = "جسم"; PenTorsoBtn.TextColor3 = Color3.fromRGB(255, 255, 255); PenHeadBtn.Font = Enum.Font.GothamBold; PenTorsoBtn.TextSize = 9; PenTorsoBtn.ZIndex = 31; PenTorsoBtn.Parent = PenetrationSubMenu; Instance.new("UICorner", PenTorsoBtn).CornerRadius = UDim.new(0, 4)
+local PenTorsoBtn = Instance.new("TextButton"); PenTorsoBtn.Size = UDim2.new(1, -6, 0, 24); PenTorsoBtn.Position = UDim2.fromOffset(3, 29); PenTorsoBtn.BackgroundColor3 = Color3.fromRGB(36, 30, 24); PenTorsoBtn.Text = "جسم"; PenTorsoBtn.TextColor3 = Color3.fromRGB(255, 255, 255); PenTorsoBtn.Font = Enum.Font.GothamBold; PenTorsoBtn.TextSize = 9; PenTorsoBtn.ZIndex = 31; PenTorsoBtn.Parent = PenetrationSubMenu; Instance.new("UICorner", PenTorsoBtn).CornerRadius = UDim.new(0, 4)
 
 local function closeHitboxMenus() ModeDropdown.Visible = false; ExpandSubMenu.Visible = false; PenetrationSubMenu.Visible = false end
 local FOVInput = createGridInput(0, 0, "النطاق", CONFIG.FOVRadius)
@@ -598,6 +630,7 @@ local function applyHUDVisibility()
 		WhitelistFrame.Visible = whitelistOpenBeforeHUDHide
 		StealthPopup.Visible = CONFIG.StealthPopupOpen
 		HudPill.Text = "N R D"; HudPill.TextColor3 = Color3.fromRGB(90, 255, 140)
+		touchHudActivity()
 	else
 		whitelistOpenBeforeHUDHide = WhitelistFrame.Visible
 		WhitelistFrame.Visible = false; StealthPopup.Visible = false; closeHitboxMenus()
@@ -614,13 +647,18 @@ local function syncExternalStealthUI()
 	ExternalStealthBtn.TextColor3 = CONFIG.StealthPopupOpen and Color3.fromRGB(90, 255, 140) or Color3.fromRGB(255, 120, 120)
 	ExternalStealthBtn.BackgroundColor3 = CONFIG.StealthPopupOpen and Color3.fromRGB(24, 48, 36) or Color3.fromRGB(32, 32, 42)
 end
-HudPill.MouseButton1Click:Connect(function() CONFIG.HUDVisible = not CONFIG.HUDVisible; applyHUDVisibility() end)
-ExternalStealthBtn.MouseButton1Click:Connect(function() CONFIG.StealthPopupOpen = not CONFIG.StealthPopupOpen; syncExternalStealthUI() end)
-PopupCollapseBtn.MouseButton1Click:Connect(function() popupCollapsed = not popupCollapsed; syncExternalStealthUI() end)
-PopupCloseBtn.MouseButton1Click:Connect(function() CONFIG.StealthPopupOpen = false; syncExternalStealthUI() end)
+HudPill.MouseButton1Click:Connect(function()
+	touchHudActivity()
+	CONFIG.HUDVisible = not CONFIG.HUDVisible
+	applyHUDVisibility()
+end)
+ExternalStealthBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.StealthPopupOpen = not CONFIG.StealthPopupOpen; syncExternalStealthUI() end)
+PopupCollapseBtn.MouseButton1Click:Connect(function() touchHudActivity(); popupCollapsed = not popupCollapsed; syncExternalStealthUI() end)
+PopupCloseBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.StealthPopupOpen = false; syncExternalStealthUI() end)
 
 local scanPredMap, clearPredPoolForWhitelisted, syncPredPowerUI
 local function applyTabState()
+	touchHudActivity()
 	closeHitboxMenus()
 	if isCollapsed then
 		TabBar.Visible = false; BodyFrame.Visible = false; StealthFrame.Visible = false; PredictFrame.Visible = false
@@ -661,6 +699,7 @@ local function refreshWhitelistUI()
 			pBtn.Text = (skip and "[مستثنى] " or "[مستهدف] ") .. player.Name
 			pBtn.TextColor3 = skip and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90)
 			pBtn.MouseButton1Click:Connect(function()
+				touchHudActivity()
 				for idx, name in ipairs(CONFIG.Whitelist) do
 					if name:lower() == player.Name:lower() then
 						table.remove(CONFIG.Whitelist, idx)
@@ -676,6 +715,7 @@ local function refreshWhitelistUI()
 	end
 end
 local function toggleWhitelistPanel()
+	touchHudActivity()
 	WhitelistFrame.Visible = not WhitelistFrame.Visible
 	whitelistOpenBeforeHUDHide = WhitelistFrame.Visible
 	if WhitelistFrame.Visible then refreshWhitelistUI() end
@@ -907,16 +947,16 @@ local function scheduleAutoDown()
 		if currentToken ~= spawnToken or not char.Parent or hum.Health <= 0 then return end; goDown(false)
 	end)
 end
-MinusBtn.MouseButton1Click:Connect(function() CONFIG.StealthDepth = math.max(5, CONFIG.StealthDepth - 5); DepthLabel.Text = tostring(CONFIG.StealthDepth); if isUnderground then goDown(true) end end)
-PlusBtn.MouseButton1Click:Connect(function() CONFIG.StealthDepth = math.min(250, CONFIG.StealthDepth + 5); DepthLabel.Text = tostring(CONFIG.StealthDepth); if isUnderground then goDown(true) end end)
-DownBtn.MouseButton1Click:Connect(function() goDown(false) end); UpBtn.MouseButton1Click:Connect(function() goUp("فوق الأرض") end)
-AutoDownToggleBtn.MouseButton1Click:Connect(function() CONFIG.StealthAutoDownOnSpawn = not CONFIG.StealthAutoDownOnSpawn; AutoDownToggleBtn.Text = CONFIG.StealthAutoDownOnSpawn and "نزول تلقائي عند الظهور: مفعل" or "نزول تلقائي عند الظهور: معطل"; AutoDownToggleBtn.TextColor3 = CONFIG.StealthAutoDownOnSpawn and Color3.fromRGB(90, 255, 140) or Color3.fromRGB(255, 110, 110); AutoDownToggleBtn.BackgroundColor3 = CONFIG.StealthAutoDownOnSpawn and Color3.fromRGB(24, 48, 36) or Color3.fromRGB(45, 25, 25) end)
+MinusBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.StealthDepth = math.max(5, CONFIG.StealthDepth - 5); DepthLabel.Text = tostring(CONFIG.StealthDepth); if isUnderground then goDown(true) end end)
+PlusBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.StealthDepth = math.min(250, CONFIG.StealthDepth + 5); DepthLabel.Text = tostring(CONFIG.StealthDepth); if isUnderground then goDown(true) end end)
+DownBtn.MouseButton1Click:Connect(function() touchHudActivity(); goDown(false) end); UpBtn.MouseButton1Click:Connect(function() touchHudActivity(); goUp("فوق الأرض") end)
+AutoDownToggleBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.StealthAutoDownOnSpawn = not CONFIG.StealthAutoDownOnSpawn; AutoDownToggleBtn.Text = CONFIG.StealthAutoDownOnSpawn and "نزول تلقائي عند الظهور: مفعل" or "نزول تلقائي عند الظهور: معطل"; AutoDownToggleBtn.TextColor3 = CONFIG.StealthAutoDownOnSpawn and Color3.fromRGB(90, 255, 140) or Color3.fromRGB(255, 110, 110); AutoDownToggleBtn.BackgroundColor3 = CONFIG.StealthAutoDownOnSpawn and Color3.fromRGB(24, 48, 36) or Color3.fromRGB(45, 25, 25) end)
 
 local lastShotTime = 0
 local function triggerCombat() lastShotTime = os.clock() end
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then return end
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
 		local char = LocalPlayer.Character; if char and char:FindFirstChildOfClass("Tool") then triggerCombat() end
 	end
 end)
@@ -1070,18 +1110,19 @@ syncPredPowerUI = function()
 	end
 end
 local activePredTarget, modeIdx = nil, 1
-PredPowerBtn.MouseButton1Click:Connect(function() CONFIG.PredActive = not CONFIG.PredActive; syncPredPowerUI() end)
-PredModeBtn.MouseButton1Click:Connect(function() modeIdx = (modeIdx % #MODE_ORDER) + 1; CONFIG.PredMode = MODE_ORDER[modeIdx]; PredModeBtn.Text = CONFIG.PredMode end)
-PredBoxBtn.MouseButton1Click:Connect(function() CONFIG.PredShow3D = not CONFIG.PredShow3D; PredBoxBtn.BackgroundColor3 = CONFIG.PredShow3D and Color3.fromRGB(195, 55, 55) or Color3.fromRGB(45, 52, 66) end)
-PredPathBtn.MouseButton1Click:Connect(function() CONFIG.PredShowPath = not CONFIG.PredShowPath; PredPathBtn.BackgroundColor3 = CONFIG.PredShowPath and Color3.fromRGB(210, 110, 35) or Color3.fromRGB(45, 52, 66) end)
+PredPowerBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.PredActive = not CONFIG.PredActive; syncPredPowerUI() end)
+PredModeBtn.MouseButton1Click:Connect(function() touchHudActivity(); modeIdx = (modeIdx % #MODE_ORDER) + 1; CONFIG.PredMode = MODE_ORDER[modeIdx]; PredModeBtn.Text = CONFIG.PredMode end)
+PredBoxBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.PredShow3D = not CONFIG.PredShow3D; PredBoxBtn.BackgroundColor3 = CONFIG.PredShow3D and Color3.fromRGB(195, 55, 55) or Color3.fromRGB(45, 52, 66) end)
+PredPathBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.PredShowPath = not CONFIG.PredShowPath; PredPathBtn.BackgroundColor3 = CONFIG.PredShowPath and Color3.fromRGB(210, 110, 35) or Color3.fromRGB(45, 52, 66) end)
 PredRoundBtn.MouseButton1Click:Connect(function()
+	touchHudActivity()
 	if activePredTarget and not isPlayerWhitelisted(activePredTarget) then
 		local pl = Players:FindFirstChild(activePredTarget)
 		local pos = pl and pl.Character and pl.Character:FindFirstChild("HumanoidRootPart") and pl.Character.HumanoidRootPart.Position
 		advanceRound(activePredTarget, pos); PredStatusBar.Text = "راوند جديد: " .. activePredTarget
 	end
 end)
-PredResetBtn.MouseButton1Click:Connect(function() table.clear(kingMem); table.clear(predCache); hideAllPredSlots(); PredStatusBar.Text = "تم التصفير" end)
+PredResetBtn.MouseButton1Click:Connect(function() touchHudActivity(); table.clear(kingMem); table.clear(predCache); hideAllPredSlots(); PredStatusBar.Text = "تم التصفير" end)
 
 local function syncAimUI()
 	AimBtn.Text = CONFIG.AimActive and "المساعد: شغال" or "المساعد: مقفل"
@@ -1121,7 +1162,7 @@ applyRemoteControlState = function(ctrl)
 			ModeDropdownBtn.Text = "وضع الضرب: معطل ▼"
 			ModeDropdownBtn.TextColor3 = Color3.fromRGB(160, 200, 255)
 			StatusLabel.Text = "الحالة: جاهز"
-		else
+		elseif CONFIG.HitboxMode ~= ctrl.hitboxMode then
 			setHitboxMode(ctrl.hitboxMode)
 		end
 	end
@@ -1131,6 +1172,19 @@ task.spawn(function() while ScreenGui.Parent and not NRD_LINK.Killed do task.wai
 task.spawn(function()
 	task.wait(0.6); pcall(scanPredMap)
 	while ScreenGui.Parent and not NRD_LINK.Killed do task.wait(CONFIG.PredAutoMapInterval); if currentTab == "predict" and CONFIG.HUDVisible and not isCollapsed then pcall(scanPredMap) end end
+end)
+
+-- مؤقت الإخفاء التلقائي للقائمة بعد فترة من عدم التفاعل
+task.spawn(function()
+	while ScreenGui.Parent and not NRD_LINK.Killed do
+		task.wait(1)
+		if AUTO_HIDE_ENABLED and CONFIG.HUDVisible then
+			if (os.clock() - lastHudActivity) >= AUTO_HIDE_INTERVAL then
+				CONFIG.HUDVisible = false
+				applyHUDVisibility()
+			end
+		end
+	end
 end)
 
 local predSampleAcc = 0
@@ -1232,21 +1286,21 @@ RunService.RenderStepped:Connect(function(dt)
 	if CONFIG.ShowFPS then frames += 1; elapsed += dt; if elapsed >= 0.5 then FPSCounterLabel.Text = "FPS: " .. tostring(math.round(frames / elapsed)); frames, elapsed = 0, 0 end end
 end)
 
-AimBtn.MouseButton1Click:Connect(function() CONFIG.AimActive = not CONFIG.AimActive; syncAimUI() end)
-WallCheckBtn.MouseButton1Click:Connect(function() CONFIG.WallCheck = not CONFIG.WallCheck; WallCheckBtn.Text = CONFIG.WallCheck and "فحص الجدران: مفعل" or "فحص الجدران: معطل"; WallCheckBtn.TextColor3 = CONFIG.WallCheck and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90) end)
-ToggleFOVBtn.MouseButton1Click:Connect(function() CONFIG.ShowFOV = not CONFIG.ShowFOV; FOVCircle.Visible = CONFIG.ShowFOV; ToggleFOVBtn.Text = CONFIG.ShowFOV and "دائرة النطاق: ظاهرة" or "دائرة النطاق: مخفية" end)
-ModeDropdownBtn.MouseButton1Click:Connect(function() local w = not ModeDropdown.Visible; closeHitboxMenus(); ModeDropdown.Visible = w end)
-ExpandOptionBtn.MouseButton1Click:Connect(function() local w = not ExpandSubMenu.Visible; PenetrationSubMenu.Visible = false; ExpandSubMenu.Visible = w end)
-PenetrationOptionBtn.MouseButton1Click:Connect(function() local w = not PenetrationSubMenu.Visible; ExpandSubMenu.Visible = false; PenetrationSubMenu.Visible = w end)
-ExpandHeadBtn.MouseButton1Click:Connect(function() setHitboxMode("Expand_Head") end); ExpandTorsoBtn.MouseButton1Click:Connect(function() setHitboxMode("Expand_Torso") end); PenHeadBtn.MouseButton1Click:Connect(function() setHitboxMode("Penetration_Head") end); PenTorsoBtn.MouseButton1Click:Connect(function() setHitboxMode("Penetration_Torso") end)
-ESPBtn.MouseButton1Click:Connect(function() CONFIG.ESPActive = not CONFIG.ESPActive; syncESPUI() end)
-ArrowsBtn.MouseButton1Click:Connect(function() CONFIG.ArrowsActive = not CONFIG.ArrowsActive; syncArrowsUI() end)
-JumpBtn.MouseButton1Click:Connect(function() CONFIG.JumpActive = not CONFIG.JumpActive; syncJumpUI() end)
-BoostBtn.MouseButton1Click:Connect(function() CONFIG.BoostActive = not CONFIG.BoostActive; BoostBtn.Text = CONFIG.BoostActive and "تعزيز الإطار: مفعل" or "تعزيز الإطار: معطل"; if CONFIG.BoostActive then runMapBoost() else applyLightingBoost() end end)
-FPSBtn.MouseButton1Click:Connect(function() CONFIG.ShowFPS = not CONFIG.ShowFPS; FPSCounterLabel.Visible = CONFIG.ShowFPS; FPSBtn.Text = CONFIG.ShowFPS and "عداد FPS: مفعل" or "عداد FPS: معطل" end)
-FOVInput.FocusLost:Connect(function() local n = tonumber(FOVInput.Text); if n then CONFIG.FOVRadius = math.clamp(n, 50, 400); FOVCircle.Size = UDim2.fromOffset(CONFIG.FOVRadius * 2, CONFIG.FOVRadius * 2) end; FOVInput.Text = tostring(CONFIG.FOVRadius) end)
-SmoothInput.FocusLost:Connect(function() local n = tonumber(SmoothInput.Text); if n then CONFIG.Smoothness = math.clamp(n, 0.5, 30.0) end; SmoothInput.Text = string.format("%.1f", CONFIG.Smoothness) end)
-JumpInput.FocusLost:Connect(function() local n = tonumber(JumpInput.Text); if n and n >= 0 then CONFIG.JumpPower = n; if CONFIG.JumpActive then applyJumpPower() end end; JumpInput.Text = tostring(CONFIG.JumpPower) end)
+AimBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.AimActive = not CONFIG.AimActive; syncAimUI() end)
+WallCheckBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.WallCheck = not CONFIG.WallCheck; WallCheckBtn.Text = CONFIG.WallCheck and "فحص الجدران: مفعل" or "فحص الجدران: معطل"; WallCheckBtn.TextColor3 = CONFIG.WallCheck and Color3.fromRGB(90, 255, 90) or Color3.fromRGB(255, 90, 90) end)
+ToggleFOVBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.ShowFOV = not CONFIG.ShowFOV; FOVCircle.Visible = CONFIG.ShowFOV; ToggleFOVBtn.Text = CONFIG.ShowFOV and "دائرة النطاق: ظاهرة" or "دائرة النطاق: مخفية" end)
+ModeDropdownBtn.MouseButton1Click:Connect(function() touchHudActivity(); local w = not ModeDropdown.Visible; closeHitboxMenus(); ModeDropdown.Visible = w end)
+ExpandOptionBtn.MouseButton1Click:Connect(function() touchHudActivity(); local w = not ExpandSubMenu.Visible; PenetrationSubMenu.Visible = false; ExpandSubMenu.Visible = w end)
+PenetrationOptionBtn.MouseButton1Click:Connect(function() touchHudActivity(); local w = not PenetrationSubMenu.Visible; ExpandSubMenu.Visible = false; PenetrationSubMenu.Visible = w end)
+ExpandHeadBtn.MouseButton1Click:Connect(function() touchHudActivity(); setHitboxMode("Expand_Head") end); ExpandTorsoBtn.MouseButton1Click:Connect(function() touchHudActivity(); setHitboxMode("Expand_Torso") end); PenHeadBtn.MouseButton1Click:Connect(function() touchHudActivity(); setHitboxMode("Penetration_Head") end); PenTorsoBtn.MouseButton1Click:Connect(function() touchHudActivity(); setHitboxMode("Penetration_Torso") end)
+ESPBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.ESPActive = not CONFIG.ESPActive; syncESPUI() end)
+ArrowsBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.ArrowsActive = not CONFIG.ArrowsActive; syncArrowsUI() end)
+JumpBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.JumpActive = not CONFIG.JumpActive; syncJumpUI() end)
+BoostBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.BoostActive = not CONFIG.BoostActive; BoostBtn.Text = CONFIG.BoostActive and "تعزيز الإطار: مفعل" or "تعزيز الإطار: معطل"; if CONFIG.BoostActive then runMapBoost() else applyLightingBoost() end end)
+FPSBtn.MouseButton1Click:Connect(function() touchHudActivity(); CONFIG.ShowFPS = not CONFIG.ShowFPS; FPSCounterLabel.Visible = CONFIG.ShowFPS; FPSBtn.Text = CONFIG.ShowFPS and "عداد FPS: مفعل" or "عداد FPS: معطل" end)
+FOVInput.FocusLost:Connect(function() touchHudActivity(); local n = tonumber(FOVInput.Text); if n then CONFIG.FOVRadius = math.clamp(n, 50, 400); FOVCircle.Size = UDim2.fromOffset(CONFIG.FOVRadius * 2, CONFIG.FOVRadius * 2) end; FOVInput.Text = tostring(CONFIG.FOVRadius) end)
+SmoothInput.FocusLost:Connect(function() touchHudActivity(); local n = tonumber(SmoothInput.Text); if n then CONFIG.Smoothness = math.clamp(n, 0.5, 30.0) end; SmoothInput.Text = string.format("%.1f", CONFIG.Smoothness) end)
+JumpInput.FocusLost:Connect(function() touchHudActivity(); local n = tonumber(JumpInput.Text); if n and n >= 0 then CONFIG.JumpPower = n; if CONFIG.JumpActive then applyJumpPower() end end; JumpInput.Text = tostring(CONFIG.JumpPower) end)
 
 syncExternalStealthUI(); syncPredPowerUI(); applyHUDVisibility(); applyTabState()
 print("[Arabic Mobile Hub]: N R D HUD + Telemetry (LocalPlayer Only) + Remote Control Ready")
