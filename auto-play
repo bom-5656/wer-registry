@@ -1,0 +1,1545 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local VirtualInputManager = pcall(function() return game:GetService("VirtualInputManager") end) and game:GetService("VirtualInputManager") or nil
+
+local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
+
+local CFG = {
+	Enabled = true,
+	FreeRoamMode = true,
+	AutoMapSize = true,
+	MapSizeOverride = "AUTO",
+	MapMeasureInterval = 3.0,
+	ToggleKey = Enum.KeyCode.F6,
+	RadioToggleKey = Enum.KeyCode.CapsLock,
+	RadioEnabled = true,
+
+	SlotWeapon = Enum.KeyCode.One,
+	SlotArmor = Enum.KeyCode.Two,
+	SlotBandage = Enum.KeyCode.Three,
+	ReloadKey = Enum.KeyCode.R,
+	CrouchKey = Enum.KeyCode.C,
+	AimToggleKey = Enum.KeyCode.Q,
+	SprintKey = Enum.KeyCode.LeftShift,
+	ShiftLockKey = Enum.KeyCode.LeftControl,
+	SlideKey = Enum.KeyCode.LeftAlt,
+	SlideFallbackKey = Enum.KeyCode.C,
+	ShoulderKey = Enum.KeyCode.T,
+	ReviveKey = Enum.KeyCode.Space,
+
+	AutoCOnQ = true,
+	QToCDelaySec = 0.05,
+	QToCCooldown = 0.95,
+	CModeEnabled = true,
+	CModeDurationSec = 3.0,
+	CModeWalkSpeed = 25,
+	CModeSlideCooldown = 0.55,
+	CModeStrafeSwitchSec = 0.30,
+	CModeSwingBurstSec = 0.24,
+	CModeCoverSnapSec = 0.15,
+	CModeShoulderCooldown = 0.45,
+
+	ShoulderDualSwapEnabled = true,
+	ShoulderSwapCooldown = 0.35,
+	ShoulderAutoOnWallbang = true,
+
+	WallbangSmartEnabled = true,
+	WallbangMaxDist = 185,
+	WallbangRadioDelaySec = 0.08,
+	WallbangAimDelaySec = 0.12,
+	WallbangEdgeOffsets = { 1.3, 2.1, 3.0 },
+	WallbangEdgeSpeedFactor = 0.48,
+	WallbangHoldSec = 1.15,
+	MuzzleWallSafeDist = 3.2,
+
+	ActiveZonePadding = 90,
+	HiddenBlueprintEnabled = true,
+	BlueprintMaxParts = 3200,
+	BlueprintRefreshInterval = 5.0,
+	HiddenWallJumpMaxHeight = 6.5,
+	GridCellSize = 4.0,
+	GridHalfExtent = 11,
+	GridScanBudgetPerFrame = 48,
+	GridPathRecalcInterval = 0.18,
+	GridMaxPathNodes = 190,
+	VioletOverlayEnabled = false,
+	VioletOverlayMaxBoxes = 0,
+	VioletOverlayRefresh = 999,
+
+	EscapeIncomingWallbang = true,
+	WallbangEscapeBoost = 1.18,
+	HollowBoxProbeRadius = 4.2,
+	HollowBoxShellRays = 8,
+	CloseRangeMax = 14,
+	MidRangeMax = 26,
+
+	StrictLineOfSight = true,
+	LostSightGraceSec = 0.70,
+	LockOnlyVisibleTargets = true,
+
+	AdvanceBias = 0.95,
+	AggressivePush = true,
+	AggressivePushDist = 140,
+	AntiSpawnCampDist = 24,
+	AntiSpawnCampPenalty = 240,
+	TacticSwitchSec = 0.55,
+
+	AutoRespawn = true,
+	RespawnPoll = 0.25,
+	RespawnBurstCount = 3,
+
+	UseArmor = true,
+	ArmorEveryRound = true,
+	ArmorToolName = "light armor",
+	ArmorSlotNumber = 2,
+	ArmorEquipRetryInterval = 0.35,
+	ArmorEquipSettleSec = 0.32,
+	ArmorEquipMaxWait = 2.4,
+	ArmorTouchCount = 8,
+	ArmorTouchInterval = 0.45,
+	ArmorWalkSec = 5.0,
+	ArmorConsumeTimeout = 7.5,
+	ArmorAutoOnAppear = true,
+	ArmorRewatchCooldown = 0.9,
+	RoundTeleportThreshold = 85,
+
+	UseBandage = true,
+	BandageToolName = "bandage",
+	BandageSlotNumber = 3,
+	BandageEquipRetryInterval = 0.30,
+	BandageEquipSettleSec = 0.28,
+	BandageEquipMaxWait = 1.6,
+	BandageTouchCount = 8,
+	BandageTouchInterval = 0.45,
+	BandageWalkSec = 5.0,
+	BandageStartHp = 75,
+	HealHpThreshold = 75,
+	HealCooldown = 5.5,
+	HealSafeDist = 60,
+	FightOverrideDist = 95,
+	BandageAutoOnAppear = true,
+	BandageRewatchCooldown = 0.9,
+
+	ScanRange = 500,
+	EngageRange = 380,
+	RadarRefreshInterval = 0.05,
+	MaxRadarRaycastsPerFrame = 24,
+	GuiCacheInterval = 0.50,
+	Grid3D_ProbeDist = 9.5,
+	Grid3D_FloorDropMax = 4.5,
+	Grid3D_CeilingMin = 5.5,
+	WallCheckMaxTransparency = 1.0,
+	HiddenWallKeywords = { "wall", "barrier", "clip", "invisible", "invis", "block", "shield", "glass", "window", "cover", "collision", "door", "gate", "bound", "kill", "void", "pit", "noentry", "hitbox", "frame", "box", "shell", "fence", "rail", "anti" },
+	AimedAtMeConeDeg = 45,
+	TargetKeepBonus = 1850,
+	AimedAtMePriorityBonus = 5400,
+	LeadFactor = 0.08,
+
+	AimBotEnabled = true,
+	UseAimMouse2 = true,
+	UseAimKeyQ = true,
+	AimSyncInterval = 999,
+	AimBeforeFireSec = 0.0,
+	CameraAimStrength = 1.0,
+	CameraAimLerpAlpha = 0.65,
+	CameraAimRate = 18.0,
+	AimAlignedDotThreshold = 0.97,
+	AimAnalyzeDotFire = 0.96,
+	AimReleaseGraceSec = 0.55,
+	AimKeyHold = true,
+	RadioCrouchOnToggle = true,
+	AutoEngageRadioKey = true,
+	RadioPulseCooldown = 2.6,
+	RadioFireInterval = 0.023,
+	AutoClickLeft = true,
+	TurboAutoClick = false,
+	AutoClickInterval = 0.023,
+	FireReleasePulse = true,
+	MagSize = 30,
+	LowAmmoThreshold = 10,
+	ReloadAbortDist = 38,
+	ReloadCooldown = 0.85,
+	ReloadDuration = 0.95,
+	AutoReloadEnabled = true,
+
+	UseWASDKeys = true,
+	WalkSpeed = 21,
+	SprintMultiplier = 1.45,
+	OptimalCombatDistMin = 8,
+	OptimalCombatDistMax = 26,
+	SwingBurstSec = 0.40,
+	CoverSnapSec = 0.22,
+	StrafeSwitchSec = 0.48,
+	SlideEnabled = false,
+	SlideCooldown = 0.85,
+	SlideMinDist = 10,
+	SlideMaxDist = 140,
+	SlideBoostImpulse = 12,
+	ShoulderSwapOnCover = true,
+	ShoulderCooldown = 0.50,
+	RoamTurnIntervalMin = 1.2,
+	RoamTurnIntervalMax = 2.6,
+	ObstacleJumpWait = 0.22,
+	JumpCooldown = 0.55,
+	MaxJumpWallHeight = 6.5,
+
+	UnstuckProbeDist = 12.0,
+	UnstuckDirCount = 16,
+	WallFanRays = 18,
+	WallEscapeProbeDist = 10.0,
+
+	ModeOverride = "AUTO",
+	Whitelist = {},
+}
+
+local MAP_PROFILES = {
+	SMALL = { ScanRange = 220, EngageRange = 175, CloseRangeMax = 12, MidRangeMax = 38, OptimalCombatDistMin = 8, OptimalCombatDistMax = 28, FightOverrideDist = 65, HealSafeDist = 40, ReloadAbortDist = 22, Grid3D_ProbeDist = 6.8 },
+	MEDIUM = { ScanRange = 380, EngageRange = 300, CloseRangeMax = 18, MidRangeMax = 55, OptimalCombatDistMin = 10, OptimalCombatDistMax = 45, FightOverrideDist = 95, HealSafeDist = 60, ReloadAbortDist = 34, Grid3D_ProbeDist = 9.0 },
+	LARGE = { ScanRange = 620, EngageRange = 480, CloseRangeMax = 28, MidRangeMax = 80, OptimalCombatDistMin = 16, OptimalCombatDistMax = 68, FightOverrideDist = 145, HealSafeDist = 100, ReloadAbortDist = 46, Grid3D_ProbeDist = 11.0 },
+}
+
+local SLOT_KEYWORDS = {
+	armor = { "light armor", "armor", "vest", "plate", "shield", "kevlar", "درع", "صفيحة" },
+	bandage = { "bandage", "med", "heal", "firstaid", "first aid", "medkit", "kit", "بانداج", "ضماد" },
+}
+local WALL_IGNORE_NAMES = { ["bullet"] = true, ["tracer"] = true, ["beam"] = true }
+local RNG = Random.new()
+
+local SharedParams = RaycastParams.new()
+SharedParams.FilterType = Enum.RaycastFilterType.Exclude
+SharedParams.IgnoreWater = true
+
+local MapState = {
+	Tier = "MEDIUM", SpanXZ = 180, Center = Vector3.zero, LastMeasure = 0,
+	MinX = -200, MaxX = 200, MinZ = -200, MaxZ = 200,
+}
+
+local Mem = {
+	ActiveChar = nil, SpawnedAt = 0, SpawnAnchor = nil,
+	LastRoundKey = "", LastHp = 100, LastAnchorPos = nil,
+	ArmorPhaseDone = false, ArmorSignature = nil, LastArmorWatchAt = 0,
+	ArmorSlotPressedAt = 0, LastArmorEquipTry = 0, ArmorTouchesSent = 0, LastArmorTouchAt = 0, ArmorStartedAt = 0,
+	BandagePhaseDone = false, BandageSignature = nil, LastBandageWatchAt = 0,
+	BandageActive = false, BandageStartedAt = 0, BandageSlotPressedAt = 0, LastBandageEquipTry = 0,
+	BandageTouchesSent = 0, LastBandageTouchAt = 0, LastHeal = 0,
+	RadarList = {}, LastRadarScan = 0,
+	CachedReviveBtns = {}, CachedActionBtns = {}, CachedArmorBtns = {}, CachedFireBtns = {}, LastGuiScan = 0,
+	BlueprintBoxes = {}, LastBlueprintScan = 0,
+	GridAnchor = Vector3.zero, GridCells = {}, GridScanCursor = 0,
+	PathWaypoints = {}, PathIndex = 1, LastPathCalc = 0, LastGoalPos = nil,
+	LastPathCellX = nil, LastPathCellZ = nil,
+	OverlayFolder = nil, OverlayBoxes = {},
+	CeilingClear = true, Safe3DDirs = {},
+	ShotsSinceReload = 0, LastReload = 0, ReloadingUntil = 0,
+	LastRadioFire = 0, LastRadioKeyPulse = 0, RadioEngaged = false,
+	AimKeyActive = false, LastAimTapAt = 0, AimLockedAt = 0, LastQToCAt = 0,
+	LastVisibleTargetAt = 0,
+	WallbangActive = false, WallbangStartedAt = 0, WallbangRadioDone = false, WallbangAimDone = false,
+	EscapeUntil = 0, EscapeDir = Vector3.zero,
+	RangeBand = "MID", EnemySideSign = 1,
+	CModeUntil = 0,
+	ShiftLockActive = false,
+	LastSlideAt = 0, LastShoulderSwap = 0, ShoulderSide = 1,
+	PeekPhase = "SWING", PeekPhaseUntil = 0, StrafeDir = 1, LastStrafeSwitch = 0,
+	FreeRoamDir = Vector3.zero, NextRoamTurnAt = 0,
+	LastLeftClick = 0, LeftHeld = false, RightHeld = false,
+	CurrentTargetModel = nil, CurrentAimPos = nil, HasRadioAim = false,
+	LastPos = Vector3.zero, BlockedTimer = 0, LastJump = 0,
+	UnstuckUntil = 0, UnstuckDir = Vector3.zero,
+	LastRespawnPoll = 0,
+	SprintHeld = false,
+	AimDebug = { dot = 0, angleDeg = 0, locked = false, muzzleClear = false, targetName = "", dist = 0, alive = false },
+	HeldWASD = { [Enum.KeyCode.W] = false, [Enum.KeyCode.A] = false, [Enum.KeyCode.S] = false, [Enum.KeyCode.D] = false },
+}
+
+local TARGET_COMMIT_SEC = 1.2
+local Mem_TargetCommittedAt = 0
+local Mem_TargetCommittedModel = nil
+
+local function destroyVioletOverlay()
+	if Mem.OverlayFolder then
+		pcall(function() Mem.OverlayFolder:Destroy() end)
+		Mem.OverlayFolder = nil
+	end
+	table.clear(Mem.OverlayBoxes)
+	local existing = workspace:FindFirstChild("Z9_VioletGrid3D")
+	if existing then pcall(function() existing:Destroy() end) end
+end
+destroyVioletOverlay()
+
+local function raycastFiltered(origin: Vector3, dir: Vector3, ignore: { Instance }): RaycastResult?
+	SharedParams.FilterDescendantsInstances = ignore
+	return workspace:Raycast(origin, dir, SharedParams)
+end
+
+local function applyMapProfile(tier: string)
+	local p = MAP_PROFILES[tier] or MAP_PROFILES.MEDIUM
+	MapState.Tier = tier
+	for k, v in pairs(p) do CFG[k] = v end
+end
+
+local function isHiddenWallPart(desc: Instance): boolean
+	if not desc:IsA("BasePart") then return false end
+	local lower = string.lower(desc.Name)
+	for k in pairs(WALL_IGNORE_NAMES) do
+		if string.find(lower, k, 1, true) then return false end
+	end
+	if desc.CanCollide then return true end
+	for _, kw in ipairs(CFG.HiddenWallKeywords) do
+		if string.find(lower, kw, 1, true) then return true end
+	end
+	local trans = math.max(desc.Transparency, desc.LocalTransparencyModifier)
+	if trans >= 0.85 and (desc.Size.X >= 2.0 or desc.Size.Y >= 2.0 or desc.Size.Z >= 2.0) then
+		return true
+	end
+	return false
+end
+
+local function updateActivePlayersZone(hrp: BasePart, now: number)
+	if (now - MapState.LastMeasure) < CFG.MapMeasureInterval then return end
+	MapState.LastMeasure = now
+
+	local minX, maxX = hrp.Position.X, hrp.Position.X
+	local minZ, maxZ = hrp.Position.Z, hrp.Position.Z
+	local count = 0
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local r = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+		if r and r:IsA("BasePart") then
+			minX = math.min(minX, r.Position.X); maxX = math.max(maxX, r.Position.X)
+			minZ = math.min(minZ, r.Position.Z); maxZ = math.max(maxZ, r.Position.Z)
+			count += 1
+		end
+	end
+	local pad = CFG.ActiveZonePadding
+	MapState.MinX = minX - pad; MapState.MaxX = maxX + pad
+	MapState.MinZ = minZ - pad; MapState.MaxZ = maxZ + pad
+	local spanXZ = (count >= 2) and math.max(maxX - minX, maxZ - minZ) or 180
+	MapState.SpanXZ = spanXZ
+	MapState.Center = Vector3.new((minX + maxX) * 0.5, hrp.Position.Y, (minZ + maxZ) * 0.5)
+	if CFG.MapSizeOverride == "AUTO" and CFG.AutoMapSize then
+		applyMapProfile(spanXZ <= 145 and "SMALL" or (spanXZ >= 310 and "LARGE" or "MEDIUM"))
+	end
+end
+
+local function buildHiddenMapBlueprint(hrp: BasePart, now: number)
+	updateActivePlayersZone(hrp, now)
+	if not CFG.HiddenBlueprintEnabled then return end
+	if (now - Mem.LastBlueprintScan) < CFG.BlueprintRefreshInterval and #Mem.BlueprintBoxes > 0 then return end
+	Mem.LastBlueprintScan = now
+
+	table.clear(Mem.BlueprintBoxes)
+	local scanned = 0
+	for _, desc in ipairs(workspace:GetDescendants()) do
+		scanned += 1
+		if scanned > CFG.BlueprintMaxParts then break end
+		if desc:IsA("BasePart") and (desc.Anchored or isHiddenWallPart(desc)) then
+			local p = desc.Position
+			if p.X >= MapState.MinX and p.X <= MapState.MaxX and p.Z >= MapState.MinZ and p.Z <= MapState.MaxZ then
+				local sz = desc.Size
+				if math.max(sz.X, sz.Z) >= 2.2 and sz.Y >= 1.2 then
+					if #Mem.BlueprintBoxes < 500 then
+						table.insert(Mem.BlueprintBoxes, {
+							minX = p.X - sz.X * 0.5, maxX = p.X + sz.X * 0.5,
+							minZ = p.Z - sz.Z * 0.5, maxZ = p.Z + sz.Z * 0.5,
+							minY = p.Y - sz.Y * 0.5, maxY = p.Y + sz.Y * 0.5,
+						})
+					end
+				end
+			end
+		end
+	end
+end
+
+local function queryBlueprintWall(x: number, y: number, z: number, pad: number): (boolean, number)
+	for i = 1, #Mem.BlueprintBoxes do
+		local b = Mem.BlueprintBoxes[i]
+		if x >= (b.minX - pad) and x <= (b.maxX + pad) and z >= (b.minZ - pad) and z <= (b.maxZ + pad) and y >= (b.minY - 1.5) and y <= (b.maxY + 1.0) then
+			return true, (b.maxY - y)
+		end
+	end
+	return false, 0
+end
+
+local function isWallOccluder(inst: Instance?): boolean
+	if not inst or not inst:IsA("BasePart") then return false end
+	local lower = string.lower(inst.Name)
+	for k in pairs(WALL_IGNORE_NAMES) do
+		if string.find(lower, k, 1, true) then return false end
+	end
+	if inst.CanCollide then return true end
+	for _, kw in ipairs(CFG.HiddenWallKeywords) do
+		if string.find(lower, kw, 1, true) then return true end
+	end
+	local trans = math.max(inst.Transparency, inst.LocalTransparencyModifier)
+	if trans < CFG.WallCheckMaxTransparency then
+		if inst.Size.X >= 2.5 or inst.Size.Y >= 2.5 or inst.Size.Z >= 2.5 then return true end
+	end
+	return false
+end
+
+local function isWhitelisted(plr: Player?): boolean
+	if not plr then return false end
+	local u, d = string.lower(plr.Name), string.lower(plr.DisplayName)
+	for k in pairs(CFG.Whitelist) do
+		local key = string.lower(tostring(k))
+		if key ~= "" and (u == key or d == key or string.find(u, key, 1, true) or string.find(d, key, 1, true)) then return true end
+	end
+	return false
+end
+
+local function isTeammate(other: Player): boolean
+	if other == player or isWhitelisted(other) then return true end
+	if player.Neutral or other.Neutral then return false end
+	if player.Team and other.Team then return player.Team == other.Team end
+	return player.TeamColor == other.TeamColor
+end
+
+local function numberToSlotKey(n: number): Enum.KeyCode
+	local map = { [1]=Enum.KeyCode.One,[2]=Enum.KeyCode.Two,[3]=Enum.KeyCode.Three,[4]=Enum.KeyCode.Four,[5]=Enum.KeyCode.Five,[6]=Enum.KeyCode.Six,[7]=Enum.KeyCode.Seven,[8]=Enum.KeyCode.Eight,[9]=Enum.KeyCode.Nine }
+	return map[n] or Enum.KeyCode.Two
+end
+
+local function tapKey(keyCode: Enum.KeyCode, holdSec: number?)
+	if not VirtualInputManager then return end
+	local hold = holdSec or 0.04
+	pcall(function()
+		VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
+		task.delay(hold, function() VirtualInputManager:SendKeyEvent(false, keyCode, false, game) end)
+	end)
+end
+
+local function setSprint(active: boolean)
+	if not VirtualInputManager then return end
+	if Mem.SprintHeld == active then return end
+	Mem.SprintHeld = active
+	pcall(function() VirtualInputManager:SendKeyEvent(active, CFG.SprintKey, false, game) end)
+end
+
+local function setShiftLock(active: boolean)
+	Mem.ShiftLockActive = active
+	pcall(function()
+		UserInputService.MouseBehavior = active and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
+	end)
+	if VirtualInputManager then
+		pcall(function()
+			VirtualInputManager:SendKeyEvent(true, CFG.ShiftLockKey, false, game)
+			task.delay(0.03, function()
+				VirtualInputManager:SendKeyEvent(false, CFG.ShiftLockKey, false, game)
+			end)
+		end)
+	end
+end
+
+local function performSlide(hrp: BasePart, flatDir: Vector3, now: number)
+	if not CFG.SlideEnabled then return end
+	if (now - Mem.LastSlideAt) < CFG.SlideCooldown then return end
+	Mem.LastSlideAt = now
+end
+
+local function setShoulderSide(side: number, now: number, forceTap: boolean?)
+	local targetSide = (side >= 0) and 1 or -1
+	if forceTap or (Mem.ShoulderSide ~= targetSide and (now - Mem.LastShoulderSwap) >= CFG.ShoulderSwapCooldown) then
+		Mem.ShoulderSide = targetSide
+		Mem.LastShoulderSwap = now
+		tapKey(CFG.ShoulderKey, 0.03)
+	end
+end
+
+local function activateFiveMCMode(now: number)
+	if not CFG.CModeEnabled then return end
+	Mem.CModeUntil = now + CFG.CModeDurationSec
+	Mem.PeekPhase = "SWING"
+	Mem.PeekPhaseUntil = now + CFG.CModeSwingBurstSec
+	Mem.StrafeDir = (Mem.StrafeDir >= 0) and -1 or 1
+end
+
+local function triggerQToC(now: number)
+	if not CFG.AutoCOnQ then return end
+	if (now - Mem.LastQToCAt) < CFG.QToCCooldown then return end
+	Mem.LastQToCAt = now
+	task.delay(CFG.QToCDelaySec, function()
+		if not CFG.Enabled then return end
+		tapKey(CFG.CrouchKey, 0.045)
+		activateFiveMCMode(os.clock())
+	end)
+end
+
+local function setWASDState(wantW: boolean, wantA: boolean, wantS: boolean, wantD: boolean)
+	if not VirtualInputManager or not CFG.UseWASDKeys then return end
+	local desired = { [Enum.KeyCode.W] = wantW, [Enum.KeyCode.A] = wantA, [Enum.KeyCode.S] = wantS, [Enum.KeyCode.D] = wantD }
+	for kc, state in pairs(desired) do
+		if Mem.HeldWASD[kc] ~= state then
+			Mem.HeldWASD[kc] = state
+			pcall(function() VirtualInputManager:SendKeyEvent(state, kc, false, game) end)
+		end
+	end
+end
+
+local function releaseWASD() setWASDState(false, false, false, false); setSprint(false) end
+
+local function resetArmorForRound(now: number)
+	if not CFG.UseArmor then return end
+	Mem.ArmorPhaseDone = false; Mem.ArmorStartedAt = now; Mem.ArmorSlotPressedAt = 0
+	Mem.ArmorTouchesSent = 0; Mem.LastArmorTouchAt = 0; Mem.LastArmorEquipTry = 0
+	Mem.BandagePhaseDone = false; Mem.BandageActive = false; Mem.BandageSignature = nil; Mem.SpawnedAt = now
+end
+
+local function detectRoundChange(hum: Humanoid, hrp: BasePart, now: number)
+	if not CFG.ArmorEveryRound or not CFG.UseArmor then return end
+	local roundKey = ""
+	local ls = player:FindFirstChild("leaderstats")
+	if ls then
+		for _, v in ipairs(ls:GetChildren()) do
+			local n = string.lower(v.Name)
+			if string.find(n, "round", 1, true) or string.find(n, "wave", 1, true) then
+				roundKey = roundKey .. n .. "=" .. tostring(v.Value) .. ";"
+			end
+		end
+	end
+	local roundChanged = (roundKey ~= "" and Mem.LastRoundKey ~= "" and roundKey ~= Mem.LastRoundKey)
+	if roundKey ~= "" then Mem.LastRoundKey = roundKey end
+	local hpRevived = (Mem.LastHp <= 1 and hum.Health > 25)
+	local teleported = (Mem.LastAnchorPos ~= nil and (hrp.Position - Mem.LastAnchorPos).Magnitude >= CFG.RoundTeleportThreshold)
+	Mem.LastHp = hum.Health; Mem.LastAnchorPos = hrp.Position
+	if roundChanged or hpRevived or teleported then
+		Mem.SpawnAnchor = hrp.Position
+		resetArmorForRound(now)
+	end
+end
+
+local function holdKey(keyCode: Enum.KeyCode)
+	if not VirtualInputManager then return end
+	pcall(function() VirtualInputManager:SendKeyEvent(true, keyCode, false, game) end)
+end
+local function releaseHeldKey(keyCode: Enum.KeyCode)
+	if not VirtualInputManager then return end
+	pcall(function() VirtualInputManager:SendKeyEvent(false, keyCode, false, game) end)
+end
+
+local function syncAimKeyQ(active: boolean, now: number)
+	if not CFG.UseAimKeyQ then Mem.AimKeyActive = false; return end
+	if active then
+		if not Mem.AimKeyActive then
+			Mem.AimKeyActive = true; Mem.AimLockedAt = now
+			holdKey(CFG.AimToggleKey)
+			task.delay(0.5, function()
+				if Mem.AimKeyActive then releaseHeldKey(CFG.AimToggleKey) end
+			end)
+			triggerQToC(now)
+		end
+	elseif Mem.AimKeyActive then
+		Mem.AimKeyActive = false
+		releaseHeldKey(CFG.AimToggleKey)
+	end
+end
+
+local function setAimMouse2(active: boolean)
+	if not CFG.UseAimMouse2 then active = false end
+	if Mem.RightHeld == active then return end
+	Mem.RightHeld = active
+	if active then pcall(mouse2press) else pcall(mouse2release) end
+end
+
+local function triggerGuiBtn(obj: GuiButton)
+	if not obj or not obj.Parent or not obj.Visible then return end
+	if typeof(firesignal) == "function" then
+		pcall(function() firesignal(obj.Activated) end)
+		pcall(function() firesignal(obj.MouseButton1Click) end)
+	end
+end
+
+local function refreshGuiCache(now: number)
+	if (now - Mem.LastGuiScan) < CFG.GuiCacheInterval then return end
+	Mem.LastGuiScan = now
+	table.clear(Mem.CachedReviveBtns); table.clear(Mem.CachedActionBtns); table.clear(Mem.CachedArmorBtns); table.clear(Mem.CachedFireBtns)
+	local pg = player:FindFirstChildOfClass("PlayerGui")
+	if not pg then return end
+	for _, obj in ipairs(pg:GetDescendants()) do
+		if (obj:IsA("TextButton") or obj:IsA("ImageButton")) and obj.Visible then
+			local comb = string.lower(obj.Name) .. " " .. (obj:IsA("TextButton") and string.lower(obj.Text) or "")
+			if string.find(comb, "respawn", 1, true) or string.find(comb, "deploy", 1, true) then table.insert(Mem.CachedReviveBtns, obj)
+			elseif string.find(comb, "armor", 1, true) or string.find(comb, "درع", 1, true) then table.insert(Mem.CachedArmorBtns, obj); table.insert(Mem.CachedActionBtns, obj)
+			elseif string.find(comb, "bandage", 1, true) or string.find(comb, "بانداج", 1, true) then table.insert(Mem.CachedActionBtns, obj)
+			elseif string.find(comb, "fire", 1, true) or string.find(comb, "shoot", 1, true) then table.insert(Mem.CachedFireBtns, obj) end
+		end
+	end
+end
+
+local function setLeftFire(active: boolean, now: number, char: Model?)
+	if not active then
+		if Mem.LeftHeld then Mem.LeftHeld = false; pcall(mouse1release) end
+		return
+	end
+	if not CFG.AutoClickLeft then return end
+	if (now - Mem.LastLeftClick) >= CFG.AutoClickInterval then
+		Mem.LastLeftClick = now
+		Mem.LeftHeld = true
+		if CFG.FireReleasePulse then
+			pcall(mouse1release)
+			pcall(mouse1press)
+		else
+			pcall(mouse1press)
+		end
+		if CFG.TurboAutoClick then pcall(mouse1click) end
+		if VirtualInputManager then
+			local vp = camera.ViewportSize
+			local x, y = vp.X * 0.5, vp.Y * 0.5
+			pcall(function()
+				VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 1)
+				VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 1)
+			end)
+		end
+		for _, btn in ipairs(Mem.CachedFireBtns) do triggerGuiBtn(btn) end
+		if char then
+			local tool = char:FindFirstChildOfClass("Tool")
+			if tool then pcall(function() tool:Activate() end) end
+		end
+	end
+end
+
+local function stopCombatInputs(now: number)
+	setLeftFire(false, now, nil); setAimMouse2(false); syncAimKeyQ(false, now)
+	Mem.HasRadioAim = false; Mem.CurrentAimPos = nil; Mem.CurrentTargetModel = nil; Mem.AimLockedAt = 0
+	Mem.WallbangActive = false; Mem.WallbangRadioDone = false; Mem.WallbangAimDone = false
+end
+
+local function classifyTool(tool: Tool): number
+	local text = string.lower(tool.Name)
+	for _, kw in ipairs(SLOT_KEYWORDS.armor) do if string.find(text, kw, 1, true) then return 2 end end
+	for _, kw in ipairs(SLOT_KEYWORDS.bandage) do if string.find(text, kw, 1, true) then return 3 end end
+	return 1
+end
+
+local function findToolByKind(char: Model, kind: number, preferredName: string): Tool?
+	local target = string.lower(preferredName)
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	for _, bag in ipairs({ char, backpack }) do
+		if bag then
+			for _, item in ipairs(bag:GetChildren()) do
+				if item:IsA("Tool") then
+					local low = string.lower(item.Name)
+					if (target ~= "" and string.find(low, target, 1, true)) or classifyTool(item) == kind then return item end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function equipSlotFirstThenTouch(char: Model, hum: Humanoid, now: number, kind: number, name: string, slot: number, retryInterval: number, settleSec: number, lastTryKey: string, slotPressedKey: string): (boolean, boolean, Tool?)
+	local tool = findToolByKind(char, kind, name)
+	local equipped = char:FindFirstChildOfClass("Tool")
+	local isEquipped = equipped and ((name ~= "" and string.find(string.lower(equipped.Name), string.lower(name), 1, true)) or classifyTool(equipped) == kind)
+	if not isEquipped then
+		if (now - Mem[lastTryKey]) >= retryInterval then
+			Mem[lastTryKey] = now; Mem[slotPressedKey] = now; tapKey(numberToSlotKey(slot), 0.05)
+			if tool and tool.Parent == player:FindFirstChildOfClass("Backpack") then
+				task.delay(0.12, function() if hum and hum.Parent and tool then pcall(function() hum:EquipTool(tool) end) end end)
+			end
+		end
+		return false, false, tool
+	end
+	if Mem[slotPressedKey] == 0 then Mem[slotPressedKey] = now end
+	return true, (now - Mem[slotPressedKey]) >= settleSec, equipped
+end
+
+local function pulseConsumableTouch(char: Model, kind: number, name: string)
+	local btns = (kind == 2 and #Mem.CachedArmorBtns > 0) and Mem.CachedArmorBtns or Mem.CachedActionBtns
+	for _, b in ipairs(btns) do triggerGuiBtn(b) end
+	local t = char:FindFirstChildOfClass("Tool") or findToolByKind(char, kind, name)
+	if t then pcall(function() t:Activate() end) end
+end
+
+local function isHollowBoxProtected(origin: Vector3, targetPos: Vector3, ignore: { Instance }): boolean
+	local toT = targetPos - origin
+	if toT.Magnitude < 1 then return false end
+	local right = toT.Unit:Cross(Vector3.new(0, 1, 0))
+	right = (right.Magnitude < 0.05) and Vector3.new(1, 0, 0) or right.Unit
+	local up = Vector3.new(0, 1, 0)
+	local hits, rays = 0, math.max(4, CFG.HollowBoxShellRays)
+	for r = 0, rays - 1 do
+		local ang = (r / rays) * math.pi * 2
+		local off = (right * math.cos(ang) + up * math.sin(ang)) * CFG.HollowBoxProbeRadius
+		local hit = raycastFiltered(origin + off, (targetPos + off) - (origin + off), ignore)
+		if hit and isWallOccluder(hit.Instance) then hits += 1 end
+	end
+	return hits >= math.ceil(rays * 0.5)
+end
+
+local function hasTrueLineOfSight(camPos: Vector3, headPos: Vector3, eChar: Model, part: BasePart): boolean
+	local ignore = { player.Character, eChar }
+	for _, origin in ipairs({ camPos, headPos }) do
+		local delta = part.Position - origin
+		if delta.Magnitude >= 0.05 then
+			local hit = raycastFiltered(origin, delta, ignore)
+			if (not hit or ((not isWallOccluder(hit.Instance)) and hit.Instance:IsDescendantOf(eChar))) and not isHollowBoxProtected(origin, part.Position, ignore) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function getAimOrigin(): Vector3
+	if camera and camera.CFrame then
+		return camera.CFrame.Position
+	end
+	local head = player.Character and player.Character:FindFirstChild("Head")
+	return head and head.Position or Vector3.zero
+end
+
+local function getMuzzlePos(hrp: BasePart, aimPos: Vector3): Vector3
+	local head = player.Character and player.Character:FindFirstChild("Head")
+	local base = head and head.Position or (hrp.Position + Vector3.new(0, 1.5, 0))
+	local toT = aimPos - base
+	local flat = Vector3.new(toT.X, 0, toT.Z)
+	if flat.Magnitude < 0.05 then return base end
+	flat = flat.Unit
+	local right = flat:Cross(Vector3.new(0, 1, 0)).Unit
+	return base + flat * 1.4 + right * (Mem.ShoulderSide * 0.85) + Vector3.new(0, -0.15, 0)
+end
+
+local function isMuzzleClearOfNearWall(hrp: BasePart, aimPos: Vector3, targetModel: Model): (boolean, number)
+	local head = player.Character and player.Character:FindFirstChild("Head")
+	local base = head and head.Position or (hrp.Position + Vector3.new(0, 1.5, 0))
+	local toT = aimPos - base
+	if toT.Magnitude < 0.5 then return false, Mem.ShoulderSide end
+	local flat = Vector3.new(toT.X, 0, toT.Z)
+	flat = (flat.Magnitude > 0.05) and flat.Unit or hrp.CFrame.LookVector
+	local right = flat:Cross(Vector3.new(0, 1, 0)).Unit
+	local ignore = { player.Character, targetModel }
+
+	for _, side in ipairs({ Mem.ShoulderSide, -Mem.ShoulderSide }) do
+		local muzzle = base + flat * 1.4 + right * (side * 0.85) + Vector3.new(0, -0.15, 0)
+		local h2m = raycastFiltered(base, muzzle - base, ignore)
+		if h2m and isWallOccluder(h2m.Instance) then continue end
+		local nearHit = raycastFiltered(muzzle, flat * (CFG.MuzzleWallSafeDist * 0.7), ignore)
+		if nearHit and isWallOccluder(nearHit.Instance) then continue end
+		local lineHit = raycastFiltered(muzzle, aimPos - muzzle, ignore)
+		local lineBlocked = lineHit and isWallOccluder(lineHit.Instance) and not lineHit.Instance:IsDescendantOf(targetModel)
+		if not lineBlocked then
+			return true, side
+		end
+	end
+	return false, Mem.ShoulderSide
+end
+
+local function cellKey(gx: number, gz: number): string
+	return tostring(gx) .. "_" .. tostring(gz)
+end
+
+local function worldToGrid(pos: Vector3): (number, number)
+	local cs = CFG.GridCellSize
+	return math.floor((pos.X - Mem.GridAnchor.X) / cs + 0.5), math.floor((pos.Z - Mem.GridAnchor.Z) / cs + 0.5)
+end
+
+local function gridToWorld(gx: number, gz: number, y: number): Vector3
+	local cs = CFG.GridCellSize
+	return Vector3.new(Mem.GridAnchor.X + gx * cs, y, Mem.GridAnchor.Z + gz * cs)
+end
+
+local function pruneGridCells(maxExtent: number)
+	for key, cell in pairs(Mem.GridCells) do
+		if math.abs(cell.gx) > maxExtent or math.abs(cell.gz) > maxExtent then
+			Mem.GridCells[key] = nil
+		end
+	end
+end
+
+local function canJumpOverObstacle(hrp: BasePart): boolean
+	if not Mem.CeilingClear then return false end
+	local origin = hrp.Position + Vector3.new(0, 1.0, 0)
+	local look = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+	if look.Magnitude < 0.05 then look = Vector3.new(0, 0, -1) end
+	look = look.Unit
+	local lowHit = raycastFiltered(origin, look * 4.0, { player.Character })
+	if not lowHit or not isWallOccluder(lowHit.Instance) then return true end
+	local highOrigin = origin + Vector3.new(0, CFG.MaxJumpWallHeight, 0)
+	local highHit = raycastFiltered(highOrigin, look * 4.0, { player.Character })
+	if highHit and isWallOccluder(highHit.Instance) then
+		return false
+	end
+	return true
+end
+
+local function findBestArcEscapeDir(hrp: BasePart, goalPos: Vector3, ignore: { Instance }): Vector3?
+	local originLow = hrp.Position + Vector3.new(0, 0.8, 0)
+	local originMid = hrp.Position + Vector3.new(0, 2.2, 0)
+	local goalFlat = Vector3.new(goalPos.X - hrp.Position.X, 0, goalPos.Z - hrp.Position.Z)
+	local goalDir = (goalFlat.Magnitude > 0.2) and goalFlat.Unit or hrp.CFrame.LookVector
+
+	local bestDir, bestScore = nil, -1e9
+	local rays = math.max(12, CFG.WallFanRays or 18)
+	local probeDist = CFG.WallEscapeProbeDist or 10.0
+
+	for i = 0, rays - 1 do
+		local ang = (i / rays) * math.pi * 2
+		local dir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+
+		local hitL = raycastFiltered(originLow, dir * probeDist, ignore)
+		local hitM = raycastFiltered(originMid, dir * probeDist, ignore)
+		local distL = (hitL and isWallOccluder(hitL.Instance)) and hitL.Distance or probeDist
+		local distM = (hitM and isWallOccluder(hitM.Instance)) and hitM.Distance or probeDist
+		local clearDist = math.min(distL, distM)
+
+		local sideClear = 0
+		local right = Vector3.new(-dir.Z, 0, dir.X)
+		local rHit = raycastFiltered(originMid, right * 2.5, ignore)
+		local lHit = raycastFiltered(originMid, -right * 2.5, ignore)
+		if not (rHit and isWallOccluder(rHit.Instance)) then sideClear += 1 end
+		if not (lHit and isWallOccluder(lHit.Instance)) then sideClear += 1 end
+
+		local score = (clearDist * 28) + (sideClear * 12) + (dir:Dot(goalDir) * 22)
+		if score > bestScore then
+			bestScore = score
+			bestDir = dir
+		end
+	end
+
+	return bestDir
+end
+
+local function analyzeAim(hrp: BasePart, primary: any): (boolean, number, number)
+	if not primary or not Mem.CurrentAimPos then
+		Mem.AimDebug.dot = 0; Mem.AimDebug.angleDeg = 0
+		Mem.AimDebug.locked = false; Mem.AimDebug.alive = false
+		return false, 0, 0
+	end
+	local camToTarget = Mem.CurrentAimPos - camera.CFrame.Position
+	local camFwd = camera.CFrame.LookVector
+	local dot = (camToTarget.Magnitude > 0.01) and camFwd:Dot(camToTarget.Unit) or 0
+	local ang = math.deg(math.acos(math.clamp(dot, -1, 1)))
+	local locked = (dot >= CFG.AimAnalyzeDotFire)
+	Mem.AimDebug.dot = dot
+	Mem.AimDebug.angleDeg = ang
+	Mem.AimDebug.locked = locked
+	Mem.AimDebug.targetName = primary.model and primary.model.Name or ""
+	Mem.AimDebug.dist = primary.dist or 0
+	Mem.AimDebug.alive = true
+	return locked, dot, ang
+end
+
+local function scanGrid3DSliced(hrp: BasePart, primary: any)
+	local cs = CFG.GridCellSize
+	local ext = CFG.GridHalfExtent
+	local curAnchor = Vector3.new(math.floor(hrp.Position.X / cs) * cs, hrp.Position.Y, math.floor(hrp.Position.Z / cs) * cs)
+	if (curAnchor - Mem.GridAnchor).Magnitude >= cs * 2 then
+		Mem.GridAnchor = curAnchor
+		pruneGridCells(ext + 4)
+		Mem.GridScanCursor = 0
+	end
+	local curCellX, curCellZ = worldToGrid(hrp.Position)
+
+	local span = ext * 2 + 1
+	local total = span * span
+	local ignore = { player.Character }
+	local enemyPos = primary and primary.root.Position or nil
+	local enemyIgnore = primary and { player.Character, primary.model } or ignore
+
+	Mem.CeilingClear = (raycastFiltered(hrp.Position + Vector3.new(0, 1.2, 0), Vector3.new(0, CFG.Grid3D_CeilingMin, 0), ignore) == nil)
+
+	for b = 0, CFG.GridScanBudgetPerFrame - 1 do
+		local idx = (Mem.GridScanCursor + b) % total
+		local gx = (idx % span) - ext
+		local gz = math.floor(idx / span) - ext
+		if gx == curCellX and gz == curCellZ then Mem.LastPathCellX = gx; Mem.LastPathCellZ = gz end
+		local wp = gridToWorld(gx, gz, hrp.Position.Y)
+
+		local bpBlocked, wallH = queryBlueprintWall(wp.X, wp.Y, wp.Z, 1.2)
+		local jumpableHidden = bpBlocked and (wallH > 0 and wallH <= CFG.HiddenWallJumpMaxHeight)
+
+		local floorHit = raycastFiltered(wp + Vector3.new(0, 2.5, 0), Vector3.new(0, -8.5, 0), ignore)
+		local hasFloor = floorHit and math.abs(wp.Y - floorHit.Position.Y) <= CFG.Grid3D_FloorDropMax or false
+		local floorY = floorHit and floorHit.Position.Y or wp.Y
+
+		local wallHit = raycastFiltered(wp + Vector3.new(0, 0.2, 0), Vector3.new(0, 3.6, 0), ignore)
+		local blocked = (bpBlocked and not jumpableHidden) or (not hasFloor) or (wallHit and isWallOccluder(wallHit.Instance))
+
+		local sideWalls = 0
+		for _, off in ipairs({ Vector3.new(cs,0,0), Vector3.new(-cs,0,0), Vector3.new(0,0,cs), Vector3.new(0,0,-cs) }) do
+			local sh = raycastFiltered(wp + Vector3.new(0, 1.2, 0), off, ignore)
+			local sBp = queryBlueprintWall(wp.X + off.X, wp.Y, wp.Z + off.Z, 0.5)
+			if (sh and isWallOccluder(sh.Instance)) or sBp then
+				sideWalls += 1
+			end
+		end
+
+		local exposed = false
+		if enemyPos then
+			local eRay = raycastFiltered(wp + Vector3.new(0, 1.5, 0), enemyPos - (wp + Vector3.new(0, 1.5, 0)), enemyIgnore)
+			exposed = (eRay == nil) or ((not isWallOccluder(eRay.Instance)) and primary and eRay.Instance:IsDescendantOf(primary.model))
+		end
+
+		local cornerTrap = sideWalls >= 3
+		local nearCorner = sideWalls >= 2
+		local coverCell = (not blocked) and (sideWalls >= 1 and sideWalls <= 2) and (not exposed)
+		local edgeDist = ext - math.max(math.abs(gx), math.abs(gz))
+		local edgePenalty = (edgeDist <= 2) and 40 or 0
+		local wallHugPenalty = (sideWalls >= 1) and 12 or 0
+		local cornerPenalty = cornerTrap and 200 or (nearCorner and 80 or 0)
+		local cost = blocked and 999 or ((jumpableHidden and 18 or 1) + cornerPenalty + (exposed and 18 or 0) - (coverCell and 6 or 0) + edgePenalty + wallHugPenalty)
+		if Mem.SpawnAnchor and (wp - Mem.SpawnAnchor).Magnitude < CFG.AntiSpawnCampDist then cost += 12 end
+
+		Mem.GridCells[cellKey(gx, gz)] = {
+			gx = gx, gz = gz, y = floorY, blocked = blocked, jumpableHidden = jumpableHidden,
+			cornerTrap = cornerTrap, exposed = exposed, cover = coverCell, cost = cost,
+		}
+	end
+	Mem.GridScanCursor = (Mem.GridScanCursor + CFG.GridScanBudgetPerFrame) % total
+end
+
+local function computeAStarPath(hrp: BasePart, goalPos: Vector3, now: number)
+	if (now - Mem.LastPathCalc) < CFG.GridPathRecalcInterval and Mem.LastGoalPos and (goalPos - Mem.LastGoalPos).Magnitude < 6 and #Mem.PathWaypoints > 0 then
+		return
+	end
+	Mem.LastPathCalc = now
+	Mem.LastGoalPos = goalPos
+
+	local curCellX, curCellZ = worldToGrid(hrp.Position)
+	local sameCell = (Mem.LastPathCellX == curCellX and Mem.LastPathCellZ == curCellZ)
+	Mem.LastPathCellX = curCellX; Mem.LastPathCellZ = curCellZ
+	local extraExt = sameCell and 4 or 0
+
+	local sx, sz = curCellX, curCellZ
+	local gx, gz = worldToGrid(goalPos)
+	local ext = CFG.GridHalfExtent
+	gx = math.clamp(gx, -ext, ext); gz = math.clamp(gz, -ext, ext)
+
+	local open = { { x = sx, z = sz, g = 0, f = math.abs(gx - sx) + math.abs(gz - sz), parent = nil } }
+	local closed = {}
+	local bestNode = open[1]
+	local dirs = { {1,0}, {-1,0}, {0,1}, {0,-1}, {1,1}, {1,-1}, {-1,1}, {-1,-1} }
+	local explored = 0
+
+	while #open > 0 and explored < CFG.GridMaxPathNodes do
+		table.sort(open, function(a, b) return a.f < b.f end)
+		local cur = table.remove(open, 1)
+		explored += 1
+		local ck = cellKey(cur.x, cur.z)
+		if closed[ck] then continue end
+		closed[ck] = true
+
+		if (math.abs(cur.x - gx) + math.abs(cur.z - gz)) < (math.abs(bestNode.x - gx) + math.abs(bestNode.z - gz)) then
+			bestNode = cur
+		end
+		if cur.x == gx and cur.z == gz then bestNode = cur; break end
+
+		for _, d in ipairs(dirs) do
+			local nx, nz = cur.x + d[1], cur.z + d[2]
+			if nx >= -ext - extraExt and nx <= ext + extraExt and nz >= -ext - extraExt and nz <= ext + extraExt then
+				local nk = cellKey(nx, nz)
+				if not closed[nk] then
+					local cell = Mem.GridCells[nk]
+					if not (cell and cell.blocked) then
+						local stepCost = (d[1] ~= 0 and d[2] ~= 0) and 1.4 or 1.0
+						local cellCost = cell and cell.cost or 4
+						local g = cur.g + stepCost * cellCost
+						local h = math.abs(gx - nx) + math.abs(gz - nz)
+						table.insert(open, { x = nx, z = nz, g = g, f = g + h, parent = cur })
+					end
+				end
+			end
+		end
+	end
+
+	local path = {}
+	local node = bestNode
+	while node do
+		table.insert(path, 1, gridToWorld(node.x, node.z, hrp.Position.Y))
+		node = node.parent
+	end
+	if #path > 1 then table.remove(path, 1) end
+	Mem.PathWaypoints = path
+	Mem.PathIndex = 1
+end
+
+local function updateRadar(camPos: Vector3, headPos: Vector3, rootPos: Vector3, now: number)
+	if (now - Mem.LastRadarScan) < CFG.RadarRefreshInterval then return end
+	Mem.LastRadarScan = now; table.clear(Mem.RadarList)
+
+	local candidates = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if not isTeammate(plr) and plr.Character then
+			local eChar = plr.Character
+			local hum = eChar:FindFirstChildOfClass("Humanoid")
+			local hrp = eChar:FindFirstChild("HumanoidRootPart")
+			local head = eChar:FindFirstChild("Head") or hrp
+			if hum and hrp and head and hum.Health > 0 then
+				local dist = (hrp.Position - rootPos).Magnitude
+				if dist <= CFG.ScanRange then
+					table.insert(candidates, { model = eChar, aimPart = head, root = hrp, hum = hum, dist = dist })
+				end
+			end
+		end
+	end
+	table.sort(candidates, function(a, b) return a.dist < b.dist end)
+
+	local raysUsed = 0
+	for _, c in ipairs(candidates) do
+		local clear = false
+		if raysUsed < CFG.MaxRadarRaycastsPerFrame then
+			clear = hasTrueLineOfSight(camPos, headPos, c.model, c.aimPart)
+			raysUsed += 1
+		end
+		local toMe = headPos - c.aimPart.Position
+		local deg = toMe.Magnitude > 0.01 and math.deg(math.acos(math.clamp(c.aimPart.CFrame.LookVector.Unit:Dot(toMe.Unit), -1, 1))) or 0
+		table.insert(Mem.RadarList, {
+			model = c.model, aimPart = c.aimPart, root = c.root, hum = c.hum, dist = c.dist,
+			clear = clear, aimingAtMe = deg <= CFG.AimedAtMeConeDeg,
+		})
+	end
+end
+
+local function countVisibleThreats(): number
+	local n = 0
+	for _, e in ipairs(Mem.RadarList) do
+		if e.clear and e.dist <= CFG.EngageRange then n += 1 end
+	end
+	return n
+end
+
+local function findWeakestThreat(): any
+	local weakest, bestScore = nil, 1e9
+	for _, e in ipairs(Mem.RadarList) do
+		if e.clear and e.dist <= CFG.EngageRange then
+			local hp = e.hum and e.hum.Health or 100
+			local s = hp + e.dist * 0.5
+			if s < bestScore then bestScore = s; weakest = e end
+		end
+	end
+	return weakest
+end
+
+local function findBestCoverCell(hrp: BasePart, threatPos: Vector3): Vector3?
+	local best, bestScore = nil, -1e9
+	local ignore = { player.Character }
+	for _, cell in pairs(Mem.GridCells) do
+		if (not cell.blocked) and cell.cover then
+			local wp = gridToWorld(cell.gx, cell.gz, cell.y)
+			local dToThreat = (wp - threatPos).Magnitude
+			if dToThreat >= 14 then
+				local hit = raycastFiltered(wp + Vector3.new(0, 1.5, 0), threatPos - (wp + Vector3.new(0, 1.5, 0)), ignore)
+				if hit and isWallOccluder(hit.Instance) then
+					local dToMe = (wp - hrp.Position).Magnitude
+					local s = -dToMe + dToThreat * 0.3
+					if s > bestScore then bestScore = s; best = wp end
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function pickPrimaryTarget(allowWallbang: boolean)
+	local current = Mem.CurrentTargetModel
+	local now = os.clock()
+
+	if current and Mem_TargetCommittedModel == current and (now - Mem_TargetCommittedAt) < TARGET_COMMIT_SEC then
+		for _, e in ipairs(Mem.RadarList) do
+			if e.model == current and e.dist <= CFG.EngageRange and (e.clear or (allowWallbang and e.dist <= CFG.WallbangMaxDist)) then
+				return e
+			end
+		end
+	end
+
+	local best, bestScore = nil, -1e9
+	for _, e in ipairs(Mem.RadarList) do
+		if e.dist <= CFG.EngageRange and (e.clear or (allowWallbang and e.dist <= CFG.WallbangMaxDist)) then
+			local hp = e.hum and e.hum.Health or 100
+			local lowHpBonus = math.clamp((100 - hp) * 6, 0, 600)
+			local s = 1500 + (e.clear and 800 or 180) - (e.dist * 1.4) + lowHpBonus
+				+ (e.aimingAtMe and CFG.AimedAtMePriorityBonus * 0.15 or 0)
+				+ (e.model == current and 900 or 0)
+			if s > bestScore then bestScore = s; best = e end
+		end
+	end
+
+	if best and best.model ~= Mem_TargetCommittedModel then
+		Mem.TargetCommittedModel = best.model
+		Mem.TargetCommittedAt = now
+	end
+	return best
+end
+
+local function evaluateSmartWallbang(hrp: BasePart, primary: any, now: number): (boolean, Vector3?, Vector3?)
+	if not CFG.WallbangSmartEnabled or not primary or primary.clear or primary.dist > CFG.WallbangMaxDist then return false, nil, nil end
+	local toE = primary.root.Position - hrp.Position
+	local flat = Vector3.new(toE.X, 0, toE.Z)
+	if flat.Magnitude < 2 then return false, nil, nil end
+	flat = flat.Unit
+	local right = flat:Cross(Vector3.new(0, 1, 0)).Unit
+	local ignore = { player.Character, primary.model }
+	local centerHit = raycastFiltered(hrp.Position + Vector3.new(0, 0.8, 0), flat * 5.0, ignore)
+	if not (centerHit and isWallOccluder(centerHit.Instance)) then return false, nil, nil end
+	for _, side in ipairs({ Mem.ShoulderSide, -Mem.ShoulderSide }) do
+		local sideVec = right * side
+		for _, off in ipairs(CFG.WallbangEdgeOffsets) do
+			local muzzle = hrp.Position + Vector3.new(0, 1.45, 0) + sideVec * off
+			local nearHit = raycastFiltered(muzzle, flat * CFG.MuzzleWallSafeDist, ignore)
+			if nearHit and isWallOccluder(nearHit.Instance) then continue end
+			local hit = raycastFiltered(muzzle, primary.aimPart.Position - muzzle, ignore)
+			if (not hit) or ((not isWallOccluder(hit.Instance)) and hit.Instance:IsDescendantOf(primary.model)) then
+				if CFG.ShoulderAutoOnWallbang then setShoulderSide(side, now, false) end
+				return true, sideVec, primary.aimPart.Position
+			end
+		end
+	end
+	return false, nil, nil
+end
+
+local function evaluateIncomingWallbangThreat(hrp: BasePart, now: number): boolean
+	if not CFG.EscapeIncomingWallbang then return false end
+	for _, e in ipairs(Mem.RadarList) do
+		if e.aimingAtMe and (not e.clear) and e.dist <= (CFG.WallbangMaxDist * 0.9) then
+			local away = Vector3.new(hrp.Position.X - e.root.Position.X, 0, hrp.Position.Z - e.root.Position.Z)
+			away = (away.Magnitude > 0.5) and away.Unit or -hrp.CFrame.LookVector
+			local right = away:Cross(Vector3.new(0, 1, 0)).Unit
+			Mem.EscapeDir = (away * 0.65 + right * (Mem.EnemySideSign >= 0 and -0.75 or 0.75)).Unit
+			Mem.EscapeUntil = now + 0.95
+			activateFiveMCMode(now)
+			return true
+		end
+	end
+	return false
+end
+
+local function chooseTacticalGoal(hrp: BasePart, primary: any, now: number): Vector3
+	local curX, curZ = worldToGrid(hrp.Position)
+	local curCell = Mem.GridCells[cellKey(curX, curZ)]
+	if curCell and curCell.cornerTrap then
+		local nearestThreat, nearestDist = nil, 1e9
+		for _, e in ipairs(Mem.RadarList) do
+			if e.dist < nearestDist then
+				nearestDist = e.dist; nearestThreat = e
+			end
+		end
+		if nearestThreat and nearestDist <= 55 then
+			local toE = nearestThreat.root.Position - hrp.Position
+			local flat = Vector3.new(toE.X, 0, toE.Z)
+			if flat.Magnitude > 0.5 then
+				return hrp.Position + flat.Unit * 10
+			end
+		end
+		local bestEscape, bestScore = nil, -1e9
+		for _, cell in pairs(Mem.GridCells) do
+			if (not cell.blocked) and (not cell.cornerTrap) and ((not cell.exposed) or cell.cover) then
+				local wp = gridToWorld(cell.gx, cell.gz, cell.y)
+				local d = (wp - hrp.Position).Magnitude
+				if d <= 18 then
+					local s = -d + (cell.cover and 80 or 0) - (cell.exposed and 200 or 0)
+					if s > bestScore then bestScore = s; bestEscape = wp end
+				end
+			end
+		end
+		if bestEscape then return bestEscape end
+	end
+
+	if now < Mem.UnstuckUntil and Mem.UnstuckDir.Magnitude > 0.1 then
+		return hrp.Position + Mem.UnstuckDir * 14
+	end
+	if now < Mem.EscapeUntil and Mem.EscapeDir.Magnitude > 0.1 then
+		local bestCellPos = hrp.Position + Mem.EscapeDir * 16
+		local bestScore = -1e9
+		for _, cell in pairs(Mem.GridCells) do
+			if not cell.blocked and not cell.cornerTrap then
+				local wp = Vector3.new(gridToWorld(cell.gx, cell.gz, cell.y).X, hrp.Position.Y, gridToWorld(cell.gx, cell.gz, cell.y).Z)
+				local d = (wp - hrp.Position).Unit
+				local s = d:Dot(Mem.EscapeDir) * 500 + (cell.cover and 650 or 0) - (cell.exposed and 900 or 0)
+				if s > bestScore then bestScore = s; bestCellPos = wp end
+			end
+		end
+		return bestCellPos
+	end
+
+	local threatCount = countVisibleThreats()
+	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	local hp = hum and hum.Health or 100
+
+	if (threatCount >= 6 or hp <= 30) and primary then
+		local weak = findWeakestThreat() or primary
+		local coverPos = findBestCoverCell(hrp, weak.root.Position)
+		if coverPos then return coverPos end
+	end
+
+	if primary and (not primary.clear) and primary.dist <= CFG.WallbangMaxDist then
+		local toE = primary.root.Position - hrp.Position
+		local flat = Vector3.new(toE.X, 0, toE.Z)
+		if flat.Magnitude > 0.5 then
+			flat = flat.Unit
+			local right = flat:Cross(Vector3.new(0, 1, 0)).Unit
+			if (now - Mem.LastStrafeSwitch) >= CFG.StrafeSwitchSec then
+				Mem.LastStrafeSwitch = now
+				local testDir = right * Mem.StrafeDir
+				local hit = raycastFiltered(hrp.Position + Vector3.new(0, 1.0, 0), testDir * 6.0, { player.Character })
+				if hit and isWallOccluder(hit.Instance) then
+					Mem.StrafeDir *= -1
+				end
+			end
+			local flankPos = primary.root.Position + right * (Mem.StrafeDir * 14) - flat * 6
+			local probeHit = raycastFiltered(hrp.Position + Vector3.new(0, 1.0, 0), (flankPos - hrp.Position).Unit * 8.0, { player.Character })
+			if probeHit and isWallOccluder(probeHit.Instance) then
+				Mem.StrafeDir *= -1
+				flankPos = primary.root.Position + right * (Mem.StrafeDir * 14) - flat * 6
+				local probeHit2 = raycastFiltered(hrp.Position + Vector3.new(0, 1.0, 0), (flankPos - hrp.Position).Unit * 8.0, { player.Character })
+				if probeHit2 and isWallOccluder(probeHit2.Instance) then
+					flankPos = hrp.Position + flat * 8.0
+				end
+			end
+			return flankPos
+		end
+	end
+
+	if primary and primary.clear then
+		local toE = primary.root.Position - hrp.Position
+		local dist = toE.Magnitude
+		local flat = Vector3.new(toE.X, 0, toE.Z)
+		if flat.Magnitude > 0.1 then
+			flat = flat.Unit
+			local right = flat:Cross(Vector3.new(0, 1, 0)).Unit
+			if (now - Mem.LastStrafeSwitch) >= CFG.StrafeSwitchSec then
+				Mem.LastStrafeSwitch = now; Mem.StrafeDir *= -1
+			end
+			local desiredDist = (dist <= CFG.CloseRangeMax) and math.max(CFG.OptimalCombatDistMin, dist - 2) or math.min(dist * 0.65, CFG.OptimalCombatDistMax)
+			local strafeMag = (threatCount >= 2) and 12 or 8
+			local goal = primary.root.Position - flat * desiredDist + right * (Mem.StrafeDir * strafeMag)
+			if CFG.AggressivePush and dist > CFG.AggressivePushDist then
+				goal = primary.root.Position - flat * (dist * 0.55)
+			end
+			return goal
+		end
+	end
+
+	if now >= Mem.NextRoamTurnAt or Mem.FreeRoamDir.Magnitude < 0.1 then
+		Mem.NextRoamTurnAt = now + RNG:NextNumber(CFG.RoamTurnIntervalMin, CFG.RoamTurnIntervalMax)
+		local bestCell, bestScore = nil, -1e9
+		for _, cell in pairs(Mem.GridCells) do
+			if not cell.blocked and not cell.cornerTrap and not cell.exposed then
+				local ext = CFG.GridHalfExtent
+				local edgeDist = ext - math.max(math.abs(cell.gx), math.abs(cell.gz))
+				if edgeDist >= 3 then
+					local wp = gridToWorld(cell.gx, cell.gz, hrp.Position.Y)
+					local dToHrp = (wp - hrp.Position).Magnitude
+					if dToHrp >= 6 and dToHrp <= 32 then
+						local score = edgeDist * 8 + (cell.cover and 200 or 0) - (cell.exposed and 300 or 0) - dToHrp * 2
+						if score > bestScore then bestScore = score; bestCell = wp end
+					end
+				end
+			end
+		end
+		Mem.FreeRoamDir = bestCell or MapState.Center
+	end
+	return Mem.FreeRoamDir
+end
+
+local function tryProbeDir(origin: Vector3, dir: Vector3, dist: number, ignore: { Instance }): boolean
+	local hit = raycastFiltered(origin, dir * dist, ignore)
+	return not (hit and isWallOccluder(hit.Instance))
+end
+
+local function applyWASDMove(hum: Humanoid, hrp: BasePart, goalPos: Vector3, now: number, wallbangEdge: boolean?)
+	computeAStarPath(hrp, goalPos, now)
+
+	local localStuck = Mem.BlockedTimer >= (CFG.ObstacleJumpWait * 1.5)
+	local ignoreSelf = { player.Character }
+
+	if localStuck then
+		local arcDir = findBestArcEscapeDir(hrp, goalPos, ignoreSelf)
+		if arcDir then
+			local step = hrp.Position + arcDir * 8.0
+			Mem.UnstuckDir = arcDir
+			Mem.UnstuckUntil = now + 1.2
+			table.clear(Mem.PathWaypoints); Mem.PathIndex = 1
+			table.insert(Mem.PathWaypoints, 1, step)
+			Mem.LastPathCalc = now
+			if canJumpOverObstacle(hrp) then hum.Jump = true end
+		end
+	end
+
+	while Mem.PathIndex <= #Mem.PathWaypoints do
+		local wp = Mem.PathWaypoints[Mem.PathIndex]
+		if Vector3.new(wp.X - hrp.Position.X, 0, wp.Z - hrp.Position.Z).Magnitude <= (CFG.GridCellSize * 0.72) then
+			Mem.PathIndex += 1
+		else break end
+	end
+
+	local targetWp = Mem.PathWaypoints[Mem.PathIndex] or goalPos
+	local delta = Vector3.new(targetWp.X - hrp.Position.X, 0, targetWp.Z - hrp.Position.Z)
+	if delta.Magnitude < 0.6 then
+		releaseWASD(); return
+	end
+	local flat = delta.Unit
+
+	local hitFront = raycastFiltered(hrp.Position + Vector3.new(0, 1.0, 0), flat * 4.5, ignoreSelf)
+	if hitFront and isWallOccluder(hitFront.Instance) and not localStuck then
+		local arcDir = findBestArcEscapeDir(hrp, goalPos, ignoreSelf)
+		if arcDir then
+			Mem.UnstuckDir = arcDir
+			Mem.UnstuckUntil = now + 0.9
+			table.clear(Mem.PathWaypoints); Mem.PathIndex = 1
+			Mem.LastPathCalc = 0
+			if canJumpOverObstacle(hrp) then hum.Jump = true end
+			flat = arcDir
+		end
+	end
+
+	local gx, gz = worldToGrid(hrp.Position + flat * CFG.GridCellSize)
+	local nextCell = Mem.GridCells[cellKey(gx, gz)]
+	if nextCell and nextCell.jumpableHidden and (now - Mem.LastJump) >= CFG.JumpCooldown then
+		if canJumpOverObstacle(hrp) then
+			Mem.LastJump = now; hum.Jump = true
+		end
+	end
+
+	local escaping = now < Mem.EscapeUntil
+	local cActive = CFG.CModeEnabled and (now < Mem.CModeUntil)
+	hum.PlatformStand = false; hum.AutoRotate = true
+	hum.WalkSpeed = escaping and (CFG.CModeWalkSpeed * CFG.WallbangEscapeBoost)
+		or (wallbangEdge and (CFG.WalkSpeed * CFG.WallbangEdgeSpeedFactor)
+		or (cActive and CFG.CModeWalkSpeed or CFG.WalkSpeed))
+
+	local aiming = Mem.HasRadioAim and Mem.CurrentAimPos ~= nil
+	if not aiming then
+		local camPos = camera.CFrame.Position
+		local desiredLook = Vector3.new(hrp.Position.X + flat.X * 5, hrp.Position.Y + 1.2, hrp.Position.Z + flat.Z * 5)
+		local goalCF = CFrame.lookAt(camPos, desiredLook)
+		camera.CFrame = camera.CFrame:Lerp(goalCF, 0.18)
+	end
+
+	local camLook = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
+	camLook = (camLook.Magnitude < 0.05) and flat or camLook.Unit
+	local camRight = Vector3.new(camera.CFrame.RightVector.X, 0, camera.CFrame.RightVector.Z)
+	camRight = (camRight.Magnitude < 0.05) and flat:Cross(Vector3.new(0,1,0)).Unit or camRight.Unit
+	local fwdDot, rightDot = flat:Dot(camLook), flat:Dot(camRight)
+	local thresh = cActive and 0.24 or 0.36
+	setWASDState(fwdDot > thresh, rightDot < -thresh, fwdDot < -thresh, rightDot > thresh)
+	if CFG.AggressivePush then setSprint(true) end
+end
+
+local function watchArmor(char: Model, now: number)
+	if not CFG.UseArmor or not CFG.ArmorAutoOnAppear or (now - Mem.LastArmorWatchAt) < CFG.ArmorRewatchCooldown then return end
+	Mem.LastArmorWatchAt = now
+	local tool = findToolByKind(char, 2, CFG.ArmorToolName)
+	local sig = tool and tostring(tool:GetDebugId()) or (#Mem.CachedArmorBtns > 0 and ("GUI_" .. #Mem.CachedArmorBtns) or nil)
+	if sig and Mem.ArmorPhaseDone and Mem.ArmorSignature ~= sig then
+		Mem.ArmorSignature = sig; resetArmorForRound(now)
+	end
+end
+
+local function watchBandage(char: Model, now: number)
+	if not CFG.UseBandage or not CFG.BandageAutoOnAppear or (now - Mem.LastBandageWatchAt) < CFG.BandageRewatchCooldown then return end
+	Mem.LastBandageWatchAt = now
+	local tool = findToolByKind(char, 3, CFG.BandageToolName)
+	local sig = tool and tostring(tool:GetDebugId()) or (#Mem.CachedActionBtns > 0 and ("GUI_" .. #Mem.CachedActionBtns) or nil)
+	if sig and Mem.BandagePhaseDone and Mem.BandageSignature ~= sig then
+		Mem.BandageSignature = sig
+		Mem.BandagePhaseDone = false
+		Mem.LastHeal = 0
+	end
+end
+
+local function onSpawn(char: Model)
+	local now = os.clock()
+	local hum, hrp = char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart")
+	Mem.ActiveChar = char; Mem.SpawnedAt = now; Mem.SpawnAnchor = hrp and hrp.Position or nil
+	Mem.ArmorSignature = nil; Mem.BandageSignature = nil
+	Mem.LastHp = hum and hum.Health or 100; Mem.LastAnchorPos = hrp and hrp.Position or nil
+	resetArmorForRound(now)
+	Mem.BandagePhaseDone = false; Mem.BandageSignature = nil
+	Mem.ReloadingUntil = 0; Mem.ShotsSinceReload = 0; Mem.BlockedTimer = 0; Mem.UnstuckUntil = 0
+	Mem.CModeUntil = 0; Mem.EscapeUntil = 0; Mem.RadioEngaged = false; Mem.LastVisibleTargetAt = 0
+	Mem.ShoulderSide = 1; Mem.LastPos = hrp and hrp.Position or Vector3.zero
+	table.clear(Mem.PathWaypoints); Mem.PathIndex = 1; Mem.LastGoalPos = nil
+	Mem.LastPathCellX = nil; Mem.LastPathCellZ = nil
+	Mem_TargetCommittedModel = nil; Mem_TargetCommittedAt = 0
+	releaseWASD(); stopCombatInputs(now)
+	if hum then
+		hum:Move(Vector3.zero, false)
+		hum.Died:Connect(function() releaseWASD(); stopCombatInputs(os.clock()); resetArmorForRound(os.clock()); Mem.LastRespawnPoll = 0 end)
+	end
+end
+player.CharacterAdded:Connect(onSpawn)
+if player.Character then onSpawn(player.Character) end
+
+pcall(function() RunService:UnbindFromRenderStep("Z9_UnifiedCameraAim") end)
+RunService:BindToRenderStep("Z9_UnifiedCameraAim", Enum.RenderPriority.Camera.Value + 25, function(dt: number)
+	if not CFG.Enabled or not CFG.AimBotEnabled or not Mem.HasRadioAim or not Mem.CurrentAimPos then return end
+	local goalCF = CFrame.lookAt(camera.CFrame.Position, Mem.CurrentAimPos)
+	local alpha = math.clamp(1 - math.exp(-(CFG.CameraAimRate or 18) * dt), 0.05, 1.0)
+	camera.CFrame = camera.CFrame:Lerp(goalCF, alpha)
+end)
+
+UserInputService.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	local now = os.clock()
+	if input.KeyCode == CFG.AimToggleKey then triggerQToC(now)
+	elseif input.KeyCode == CFG.ShiftLockKey then setShiftLock(not Mem.ShiftLockActive)
+	elseif input.KeyCode == CFG.CrouchKey then activateFiveMCMode(now)
+	elseif input.KeyCode == CFG.ShoulderKey and CFG.ShoulderDualSwapEnabled then
+		Mem.ShoulderSide = (Mem.ShoulderSide == 1) and -1 or 1; Mem.LastShoulderSwap = now; activateFiveMCMode(now)
+	elseif input.KeyCode == CFG.RadioToggleKey then
+		CFG.RadioEnabled = not CFG.RadioEnabled; Mem.RadioEngaged = CFG.RadioEnabled
+		if CFG.RadioEnabled and CFG.RadioCrouchOnToggle then tapKey(CFG.CrouchKey, 0.04); activateFiveMCMode(now) end
+		if not CFG.RadioEnabled then stopCombatInputs(now) end
+	elseif input.KeyCode == CFG.ToggleKey then
+		CFG.Enabled = not CFG.Enabled
+		if not CFG.Enabled then releaseWASD(); stopCombatInputs(now) end
+	end
+end)
+
+RunService.RenderStepped:Connect(function(dt)
+	local now = os.clock()
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local head = char and char:FindFirstChild("Head")
+
+	if (not char) or (not hum) or (not hrp) or (not head) or hum.Health <= 0 then
+		releaseWASD(); stopCombatInputs(now)
+		if CFG.AutoRespawn and (now - Mem.LastRespawnPoll) >= CFG.RespawnPoll then
+			Mem.LastRespawnPoll = now; refreshGuiCache(now)
+			for _, b in ipairs(Mem.CachedReviveBtns) do triggerGuiBtn(b) end
+			tapKey(CFG.ReviveKey, 0.14)
+		end
+		return
+	end
+	if not CFG.Enabled then releaseWASD(); stopCombatInputs(now); return end
+	if Mem.ActiveChar ~= char then onSpawn(char) end
+
+	detectRoundChange(hum, hrp, now); buildHiddenMapBlueprint(hrp, now); refreshGuiCache(now)
+	watchArmor(char, now); watchBandage(char, now)
+	updateRadar(camera.CFrame.Position, head.Position, hrp.Position, now)
+	local primary = pickPrimaryTarget(CFG.WallbangSmartEnabled)
+	scanGrid3DSliced(hrp, primary)
+	local escapingWallbang = evaluateIncomingWallbangThreat(hrp, now) or (now < Mem.EscapeUntil)
+
+	if CFG.UseArmor and not Mem.ArmorPhaseDone then
+		stopCombatInputs(now)
+		if Mem.ArmorStartedAt == 0 then Mem.ArmorStartedAt = now end
+		local isEq, canTouch = equipSlotFirstThenTouch(char, hum, now, 2, CFG.ArmorToolName, CFG.ArmorSlotNumber, CFG.ArmorEquipRetryInterval, CFG.ArmorEquipSettleSec, "LastArmorEquipTry", "ArmorSlotPressedAt")
+		if ((isEq and canTouch) or (now - Mem.ArmorStartedAt) >= CFG.ArmorEquipMaxWait) and Mem.ArmorTouchesSent < CFG.ArmorTouchCount and (now - Mem.LastArmorTouchAt) >= CFG.ArmorTouchInterval then
+			Mem.ArmorTouchesSent += 1; Mem.LastArmorTouchAt = now; pulseConsumableTouch(char, 2, CFG.ArmorToolName)
+		end
+		if (now - Mem.ArmorStartedAt) >= CFG.ArmorWalkSec or (now - Mem.SpawnedAt) >= CFG.ArmorConsumeTimeout then
+			Mem.ArmorPhaseDone = true; tapKey(CFG.SlotWeapon, 0.045)
+		else
+			applyWASDMove(hum, hrp, chooseTacticalGoal(hrp, nil, now), now, false)
+			return
+		end
+	end
+
+	local nearThreat = primary and primary.clear and primary.dist <= CFG.FightOverrideDist
+	local fightOverride = primary and primary.clear and (primary.dist <= CFG.FightOverrideDist or primary.aimingAtMe)
+
+	if Mem.BandageActive and (fightOverride and hum.Health > 25) then
+		Mem.BandageActive = false; tapKey(CFG.SlotWeapon, 0.045)
+	end
+	if CFG.UseBandage and (not Mem.BandageActive) and (not Mem.BandagePhaseDone) and hum.Health < CFG.BandageStartHp and (now - Mem.LastHeal) >= CFG.HealCooldown then
+		if (not nearThreat) then
+			Mem.BandageActive = true; Mem.BandageStartedAt = now; Mem.LastHeal = now
+			Mem.BandageSlotPressedAt = 0; Mem.LastBandageEquipTry = 0; Mem.BandageTouchesSent = 0; Mem.LastBandageTouchAt = 0
+			stopCombatInputs(now)
+		end
+	end
+	if Mem.BandageActive then
+		stopCombatInputs(now)
+		local isEq, canTouch = equipSlotFirstThenTouch(char, hum, now, 3, CFG.BandageToolName, CFG.BandageSlotNumber, CFG.BandageEquipRetryInterval, CFG.BandageEquipSettleSec, "LastBandageEquipTry", "BandageSlotPressedAt")
+		if ((isEq and canTouch) or (now - Mem.BandageStartedAt) >= CFG.BandageEquipMaxWait) and Mem.BandageTouchesSent < CFG.BandageTouchCount and (now - Mem.LastBandageTouchAt) >= CFG.BandageTouchInterval then
+			Mem.BandageTouchesSent += 1; Mem.LastBandageTouchAt = now; pulseConsumableTouch(char, 3, CFG.BandageToolName)
+		end
+		if (now - Mem.BandageStartedAt) >= CFG.BandageWalkSec then
+			Mem.BandageActive = false
+			Mem.BandagePhaseDone = true
+			local t = findToolByKind(char, 3, CFG.BandageToolName)
+			if t then Mem.BandageSignature = tostring(t:GetDebugId()) end
+			tapKey(CFG.SlotWeapon, 0.045)
+		else
+			applyWASDMove(hum, hrp, chooseTacticalGoal(hrp, nil, now), now, false)
+			return
+		end
+	else
+		local eq = char:FindFirstChildOfClass("Tool")
+		if not eq or classifyTool(eq) ~= 1 then
+			local w = findToolByKind(char, 1, "")
+			if w and w.Parent == player:FindFirstChildOfClass("Backpack") then pcall(function() hum:EquipTool(w) end) end
+		end
+	end
+
+	local tool = char:FindFirstChildOfClass("Tool")
+	local wallbangValid, wallbangDir, wallbangAimPos = false, nil, nil
+	if not escapingWallbang then wallbangValid, wallbangDir, wallbangAimPos = evaluateSmartWallbang(hrp, primary, now) end
+	local canEngage = (not escapingWallbang) and primary and (primary.clear or wallbangValid)
+	if canEngage then Mem.LastVisibleTargetAt = now end
+
+	if CFG.AimBotEnabled and (canEngage or ((now - Mem.LastVisibleTargetAt) < CFG.LostSightGraceSec and Mem.CurrentAimPos ~= nil)) then
+		if primary then
+			if Mem.CurrentTargetModel ~= primary.model then Mem.AimLockedAt = now end
+			Mem.CurrentTargetModel = primary.model
+			local basePos = wallbangValid and wallbangAimPos or primary.aimPart.Position
+			Mem.CurrentAimPos = basePos + primary.root.AssemblyLinearVelocity * math.clamp(primary.dist / 340, 0, CFG.LeadFactor)
+		end
+
+		local muzzleClear, bestSide = true, Mem.ShoulderSide
+		if primary and Mem.CurrentAimPos then
+			muzzleClear, bestSide = isMuzzleClearOfNearWall(hrp, Mem.CurrentAimPos, primary.model)
+			if not muzzleClear and CFG.ShoulderAutoOnWallbang then
+				setShoulderSide(-Mem.ShoulderSide, now, false)
+				muzzleClear, bestSide = isMuzzleClearOfNearWall(hrp, Mem.CurrentAimPos, primary.model)
+			end
+		end
+
+		if (not muzzleClear) and (not wallbangValid) then
+			setLeftFire(false, now, nil); setAimMouse2(false); syncAimKeyQ(false, now)
+			Mem.HasRadioAim = false
+		else
+			Mem.HasRadioAim = true
+			setAimMouse2(true); syncAimKeyQ(true, now)
+
+			local locked, dot, ang = analyzeAim(hrp, primary)
+			Mem.AimDebug.muzzleClear = muzzleClear
+
+			if locked and muzzleClear then
+				setLeftFire(true, now, char)
+				if tool and classifyTool(tool) == 1 and (now - Mem.LastRadioFire) >= CFG.RadioFireInterval then
+					Mem.LastRadioFire = now; Mem.ShotsSinceReload += 1
+					local sync = tool:FindFirstChild("AimSync")
+					if sync and sync:IsA("RemoteEvent") and Mem.CurrentAimPos then
+						pcall(function() sync:FireServer(Mem.CurrentAimPos) end)
+					end
+					pcall(function() tool:Activate() end)
+					if CFG.AutoReloadEnabled and Mem.ShotsSinceReload >= CFG.MagSize then
+						if not primary or primary.dist > CFG.ReloadAbortDist then
+							if (now - Mem.LastReload) >= CFG.ReloadCooldown then
+								Mem.LastReload = now; Mem.ShotsSinceReload = 0
+								tapKey(CFG.ReloadKey, 0.05)
+							end
+						end
+					end
+				end
+			else
+				setLeftFire(false, now, nil)
+			end
+		end
+	else
+		stopCombatInputs(now)
+	end
+
+	local goalPos = chooseTacticalGoal(hrp, primary, now)
+	if wallbangDir then goalPos = hrp.Position + wallbangDir * 6 end
+	applyWASDMove(hum, hrp, goalPos, now, wallbangValid)
+
+	local moved = (hrp.Position - Mem.LastPos).Magnitude
+	Mem.LastPos = hrp.Position
+	Mem.BlockedTimer = (moved < 0.16) and (Mem.BlockedTimer + dt) or 0
+	if Mem.BlockedTimer >= CFG.ObstacleJumpWait and (now - Mem.LastJump) >= CFG.JumpCooldown then
+		Mem.BlockedTimer = 0; Mem.LastJump = now
+		table.clear(Mem.PathWaypoints); Mem.PathIndex = 1; Mem.LastPathCalc = 0
+		local side = (Mem.StrafeDir >= 0) and 1 or -1
+		local right = hrp.CFrame.RightVector * side
+		Mem.UnstuckDir = (right - hrp.CFrame.LookVector * 0.4).Unit
+		Mem.UnstuckUntil = now + 0.9
+		if canJumpOverObstacle(hrp) then hum.Jump = true end
+	end
+end)
+
